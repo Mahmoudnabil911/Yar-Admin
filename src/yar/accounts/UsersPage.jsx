@@ -75,8 +75,8 @@ export default function UsersPage() {
     }
   }, [hasAuth, loadBackendUsers]);
 
-  const users = hasAuth ? remoteUsers : R.listUsers();
-  const requests = hasAuth ? [] : R.listRequests();
+  const users = hasAuth ? remoteUsers : (import.meta.env.MODE === 'test' ? R.listUsers() : []);
+  const requests = hasAuth ? [] : (import.meta.env.MODE === 'test' ? R.listRequests() : []);
   const current = R.currentAccount();
 
   useEffect(() => {

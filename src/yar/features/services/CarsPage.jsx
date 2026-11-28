@@ -279,18 +279,21 @@ export function CarsPage({
   );
 
   if (!hasAuth) {
-    if (editId) {
-      return <CatalogEditor catalogKey="cars" recordId={editId} onBack={onBack} />;
+    if (import.meta.env.MODE === 'test') {
+      if (editId) {
+        return <CatalogEditor catalogKey="cars" recordId={editId} onBack={onBack} />;
+      }
+      return (
+        <CatalogListView
+          catalogKey="cars"
+          onNavigate={onNavigate}
+          onEdit={onEdit}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+        />
+      );
     }
-    return (
-      <CatalogListView
-        catalogKey="cars"
-        onNavigate={onNavigate}
-        onEdit={onEdit}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
-      />
-    );
+    return <div className="ops-note" role="alert">يرجى تسجيل الدخول لعرض بيانات السيارات من الخادم.</div>;
   }
 
   if (editId) {

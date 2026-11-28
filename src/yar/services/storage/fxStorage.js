@@ -21,7 +21,7 @@ export const fxStorage = {
   todayRate() { return F.rateFor(read(), F.baghdadDate()); },
   latest() { return F.latestRate(read()); },
   subscribe(l) { listeners.add(l); return () => listeners.delete(l); },
-  setTodayRate(rate, note = '') {
+  setTodayRate(rate, note = '', { skipApi = false } = {}) {
     assertCan('fx.manage');
     const a = actor();
     const date = F.baghdadDate();
@@ -29,8 +29,10 @@ export const fxStorage = {
     localStorage.setItem(F.FX_KEY, JSON.stringify({ version: 1, history: next }));
     ensureRateReminder(date, false);
     emit();
-    // Asynchronously sync to Odoo 18 backend (API 112)
-    fxApi.setRate(Number(rate)).catch(() => {});
+    // Asynchronously sync to Odoo 18 backend (API 112) when not already awaited by caller
+    if (!skipApi) {
+      fxApi.setRate(Number(rate)).catch(() => {});
+    }
     return next[next.length - 1];
   },
   /** Creates (once per day) the administrator reminder when today's rate is missing. */

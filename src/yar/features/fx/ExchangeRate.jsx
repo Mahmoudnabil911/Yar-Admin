@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Banknote, AlertTriangle, CheckCircle2, History } from 'lucide-react';
 import { fxStorage } from '../../services/storage/fxStorage';
+import { isAuthenticated } from '../../services/api/authApi';
+import { fxApi } from '../../services/api/fxApi';
 import { can } from '../../auth/access';
 import { useWords } from '../../accounts/AccountUI';
 import { Drawer } from '../../components/ui/Drawer';
@@ -48,11 +50,19 @@ export function FxRateForm({ onSaved }) {
   const history = fxStorage.history().slice(-10).reverse();
   const admin = can('fx.manage');
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
     setError('');
-    try { fxStorage.setTodayRate(value, note); setNote(''); onSaved?.(); }
-    catch (err) { setError(tr(err.message, lang)); }
+    try {
+      if (isAuthenticated()) {
+        await fxApi.setRate(Number(value));
+      }
+      fxStorage.setTodayRate(value, note, { skipApi: isAuthenticated() });
+      setNote('');
+      onSaved?.();
+    } catch (err) {
+      setError(err?.ar || tr(err.message, lang));
+    }
   }
 
   return (

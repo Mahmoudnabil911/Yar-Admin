@@ -30,7 +30,8 @@ const safe = u => { const { credential, ...rest } = u; return rest; };
 export function syncUserSession(apiUser) {
  if (!apiUser || !apiUser.id) return null;
  const userId = String(apiUser.id);
- const userRole = (apiUser.role === 'customer' || apiUser.role === 'admin' || !apiUser.role) ? 'admin' : apiUser.role;
+ const userRole = apiUser.role === 'admin' ? 'admin' : apiUser.role === 'booking_employee' ? 'booking_employee' : null;
+ if (!userRole) return null;
  const phoneNum = typeof apiUser.phone === 'string' ? apiUser.phone : '';
 
  const existingSession = currentAccount();
@@ -115,8 +116,14 @@ export async function login(identifier, password) {
   const tokens = await authApi.login(payload);
   if (tokens && tokens.user) {
    const apiUser = tokens.user;
-   const userId = String(apiUser.id || '2');
-   const userRole = (apiUser.role === 'customer' || apiUser.role === 'admin' || !apiUser.role) ? 'admin' : apiUser.role;
+   const userId = String(apiUser.id || '');
+   const userRole = apiUser.role === 'admin' ? 'admin' : apiUser.role === 'booking_employee' ? 'booking_employee' : null;
+   if (!userRole || !userId) {
+    clearStoredTokens();
+    const roleErr = new Error('Access denied.');
+    roleErr.ar = 'هذا الحساب لا يملك صلاحية الدخول إلى لوحة الإدارة.';
+    throw roleErr;
+   }
    const phoneNum = typeof apiUser.phone === 'string' ? apiUser.phone : '';
 
    u = d.users.find(x => String(x.id) === userId || (x.username && norm(x.username) === alias));
@@ -157,7 +164,10 @@ export async function login(identifier, password) {
   apiError = err;
  }
 
- // 2. Local fallback for mock/preview/test environments
+ // 2. Local fallback is strictly isolated to automated tests (never production/staging)
+ if (import.meta.env.MODE !== 'test') {
+  throw apiError || new Error('Incorrect mobile number or password.');
+ }
  const preview=PREVIEW_ACCOUNTS.find(a=>a.username===alias);
  if(preview){
   u=d.users.find(a=>a.username===alias);

@@ -29,7 +29,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
   const [rules, setRules] = useState(null);
   const [reval, setReval] = useState(null);
   const [accepted, setAccepted] = useState(false);
-  const [traveler, setTraveler] = useState({ first: 'DEMO', last: 'TRAVELLER', passport: 'DEMO-P-001', dob: '1990-01-01' });
+  const [traveler, setTraveler] = useState({ first: '', last: '', passport: '', dob: '' });
   const [booking, setBooking] = useState(null);
   const [log, setLog] = useState([]);
   const [error, setError] = useState('');
@@ -57,11 +57,11 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
   const backendEnabled = Boolean(hasAuth && liveStatus?.flights_configured && liveStatus?.flight_search_enabled);
 
   const callFlightOp = async (opName, request) => {
-    if (backendEnabled) {
-      const data = await flightsApi.callPartoOperation(opName, request);
-      return { data, isDemo: false };
+    if (!backendEnabled) {
+      throw new Error('خدمة الطيران المباشر غير مفعّلة على الخادم.');
     }
-    return flightAdapter.call(opName, request);
+    const data = await flightsApi.callPartoOperation(opName, request);
+    return { data, isDemo: false };
   };
 
   const push = (op, res) => setLog(l => [{ op, ok: res.data?.Success !== false, at: new Date().toISOString(), msg: res.data?.Error?.Message || '' }, ...l].slice(0, 12));

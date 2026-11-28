@@ -327,18 +327,21 @@ export function ToursPage({
   // Render
   // -------------------------------------------------------------------------
   if (!hasAuth) {
-    if (editId) {
-      return <CatalogEditor catalogKey="tours" recordId={editId} onBack={onBack} />;
+    if (import.meta.env.MODE === 'test') {
+      if (editId) {
+        return <CatalogEditor catalogKey="tours" recordId={editId} onBack={onBack} />;
+      }
+      return (
+        <CatalogListView
+          catalogKey="tours"
+          onNavigate={onNavigate}
+          onEdit={onEdit}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+        />
+      );
     }
-    return (
-      <CatalogListView
-        catalogKey="tours"
-        onNavigate={onNavigate}
-        onEdit={onEdit}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
-      />
-    );
+    return <div className="ops-note" role="alert">يرجى تسجيل الدخول لعرض بيانات الجولات من الخادم.</div>;
   }
 
   if (editId) {

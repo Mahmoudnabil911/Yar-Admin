@@ -37,7 +37,8 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   // Subscribe to storage updates
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(true);
-  const [providers, setProviders] = useState(() => (hasAuth ? [] : catalogStorage.getRecords('providers')));
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(() => new Date());
+  const [providers, setProviders] = useState([]);
   const [providersLoading, setProvidersLoading] = useState(hasAuth);
   const [flightStatus, setFlightStatus] = useState(null);
   const [togglingProviderId, setTogglingProviderId] = useState(null);
@@ -48,7 +49,10 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
       bookingsApi
         .listBookings({ limit: 100 })
         .then((result) => {
-          if (active) setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
+          if (active) {
+            setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
+            setLastUpdatedAt(new Date());
+          }
         })
         .catch(() => {
           if (active) setBookings([]);
@@ -73,12 +77,9 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
 
   useEffect(() => {
     if (!hasAuth) {
-      const unsubCat = catalogStorage.subscribe(() => {
-        setProviders(catalogStorage.getRecords('providers'));
-      });
-      return () => {
-        unsubCat();
-      };
+      setProviders([]);
+      setProvidersLoading(false);
+      return undefined;
     }
     let active = true;
     setProvidersLoading(true);
@@ -175,8 +176,6 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           name: p.name,
           source: channelLabel,
           connection: conn,
-          responseMs: i ? 1860 : 420,
-          successRate: i ? 94.8 : 99.2,
           operatingEnabled: p.operatingEnabled !== false,
           isServer: false,
         };
@@ -1091,7 +1090,16 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
       <footer className="page-footer">
         <span>
           <span className="tiny-dot green"></span>
-          آخر تحديث: <bdi>10:30</bdi> بتوقيت بغداد
+          آخر تحديث:{' '}
+          <bdi>
+            {new Intl.DateTimeFormat(uiLocale(), {
+              timeZone: 'Asia/Baghdad',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            }).format(lastUpdatedAt)}
+          </bdi>{' '}
+          بتوقيت بغداد
         </span>
         <span>YAR · رفيقك في كل رحلة</span>
       </footer>

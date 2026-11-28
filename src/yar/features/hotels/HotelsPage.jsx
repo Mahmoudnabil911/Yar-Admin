@@ -197,20 +197,23 @@ export function HotelsPage({
     }
   }, [hasAuth, fetchLiveHotels]);
 
-  // If not authenticated, fallback to legacy catalog view
+  // In production, never fall back to local fake catalog data when unauthenticated
   if (!hasAuth) {
-    if (editId) {
-      return <HotelEditor key={editId} recordId={editId} onBack={onBack} />;
+    if (import.meta.env.MODE === 'test') {
+      if (editId) {
+        return <HotelEditor key={editId} recordId={editId} onBack={onBack} />;
+      }
+      return (
+        <CatalogListView
+          catalogKey="hotels"
+          onNavigate={onNavigate}
+          onEdit={onEdit}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+        />
+      );
     }
-    return (
-      <CatalogListView
-        catalogKey="hotels"
-        onNavigate={onNavigate}
-        onEdit={onEdit}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
-      />
-    );
+    return <div className="ops-note" role="alert">يرجى تسجيل الدخول لعرض بيانات الفنادق من الخادم.</div>;
   }
 
   // Filter and search calculations

@@ -111,7 +111,10 @@ export default function ContentPage() {
       loadBackendData();
       return undefined;
     }
-    return contentStorage.subscribe(() => setTick(t => t + 1));
+    if (import.meta.env.MODE === 'test') {
+      return contentStorage.subscribe(() => setTick(t => t + 1));
+    }
+    return undefined;
   }, [hasAuth, loadBackendData]);
 
   const [tab, setTab] = useState('home');
@@ -124,11 +127,11 @@ export default function ContentPage() {
   const [editingRecord, setEditingRecord] = useState(null);
 
   const records = useMemo(
-    () => (hasAuth ? remoteRecords : contentStorage.getRecords()),
+    () => (hasAuth ? remoteRecords : (import.meta.env.MODE === 'test' ? contentStorage.getRecords() : [])),
     [hasAuth, remoteRecords, tick]
   );
   const packages = useMemo(
-    () => (hasAuth ? remotePackages : catalogStorage.getRecords('packages')),
+    () => (hasAuth ? remotePackages : (import.meta.env.MODE === 'test' ? catalogStorage.getRecords('packages') : [])),
     [hasAuth, remotePackages, tick]
   );
 

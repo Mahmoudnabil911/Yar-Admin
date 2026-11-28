@@ -210,20 +210,23 @@ export function PackagesPage({
     }
   }, [hasAuth, fetchLivePackages]);
 
-  // Fallback to legacy catalog view if not authenticated
+  // In production, never fall back to local fake catalog data when unauthenticated
   if (!hasAuth) {
-    if (editId) {
-      return <CatalogEditor catalogKey="packages" recordId={editId} onBack={onBack} />;
+    if (import.meta.env.MODE === 'test') {
+      if (editId) {
+        return <CatalogEditor catalogKey="packages" recordId={editId} onBack={onBack} />;
+      }
+      return (
+        <CatalogListView
+          catalogKey="packages"
+          onNavigate={onNavigate}
+          onEdit={onEdit}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+        />
+      );
     }
-    return (
-      <CatalogListView
-        catalogKey="packages"
-        onNavigate={onNavigate}
-        onEdit={onEdit}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
-      />
-    );
+    return <div className="ops-note" role="alert">يرجى تسجيل الدخول لعرض بيانات الباقات من الخادم.</div>;
   }
 
   // Filter calculations

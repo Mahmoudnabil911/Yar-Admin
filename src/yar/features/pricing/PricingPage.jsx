@@ -112,7 +112,10 @@ export default function PricingPage() {
       loadBackendData();
       return undefined;
     }
-    return pricingStorage.subscribe(() => setTick(t => t + 1));
+    if (import.meta.env.MODE === 'test') {
+      return pricingStorage.subscribe(() => setTick(t => t + 1));
+    }
+    return undefined;
   }, [hasAuth, loadBackendData]);
 
   const [tab, setTab] = useState('markup'); // 'markup' | 'discount'
@@ -129,12 +132,12 @@ export default function PricingPage() {
     if (hasAuth) {
       return remoteRules.filter(r => !deletedRemoteIds.has(r.id));
     }
-    return pricingStorage.getRules();
+    return import.meta.env.MODE === 'test' ? pricingStorage.getRules() : [];
   }, [hasAuth, remoteRules, deletedRemoteIds, tick]);
 
   const providers = useMemo(() => {
     if (hasAuth) return remoteProviders;
-    return catalogStorage.getRecords('providers');
+    return import.meta.env.MODE === 'test' ? catalogStorage.getRecords('providers') : [];
   }, [hasAuth, remoteProviders, tick]);
 
   const scopeText = rule => {

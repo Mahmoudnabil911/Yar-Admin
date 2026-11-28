@@ -4,6 +4,7 @@ import { Icon } from '../../components/ui/Icon';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { isAuthenticated } from '../../services/api/authApi';
 import { pricingApi } from '../../services/api/pricingApi';
+import { fxStorage } from '../../services/storage/fxStorage';
 
 const currencyLabels = { IQD: 'د.ع', USD: '$' };
 
@@ -69,7 +70,12 @@ export default function PricingSimulator({ rules, providers }) {
       return;
     }
     const timer = setTimeout(() => {
-      const usdBase = sim.currency === 'USD' ? numCost : Math.round((numCost / 1513) * 100) / 100;
+      const fxRate = fxStorage.todayRate()?.rate || fxStorage.latest()?.rate || null;
+      if (sim.currency !== 'USD' && !fxRate) {
+        setServerPreview(null);
+        return;
+      }
+      const usdBase = sim.currency === 'USD' ? numCost : Math.round((numCost / fxRate) * 100) / 100;
       const supplierId = effectiveProviderId !== 'all' && /^\d+$/.test(effectiveProviderId) ? Number(effectiveProviderId) : undefined;
       pricingApi
         .previewPrice({

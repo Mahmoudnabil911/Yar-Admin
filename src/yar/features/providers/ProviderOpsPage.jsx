@@ -73,12 +73,8 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
   const toast = useToast();
   const hasAuth = isAuthenticated();
 
-  const [providers, setProviders] = useState(() =>
-    hasAuth ? [] : catalogStorage.getRecords('providers')
-  );
-  const [bookings, setBookings] = useState(() =>
-    hasAuth ? [] : operationsStorage.getBookings()
-  );
+  const [providers, setProviders] = useState([]);
+  const [bookings, setBookings] = useState([]);
   const [flightStatus, setFlightStatus] = useState(null);
   const [loading, setLoading] = useState(hasAuth);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -165,12 +161,17 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
       loadBackendData();
       return undefined;
     }
-    const unsubCat = catalogStorage.subscribe(() => setProviders(catalogStorage.getRecords('providers')));
-    const unsubOps = operationsStorage.subscribe(() => setBookings(operationsStorage.getBookings()));
-    return () => {
-      unsubCat();
-      unsubOps();
-    };
+    if (import.meta.env.MODE === 'test') {
+      setProviders(catalogStorage.getRecords('providers'));
+      setBookings(operationsStorage.getBookings());
+      const unsubCat = catalogStorage.subscribe(() => setProviders(catalogStorage.getRecords('providers')));
+      const unsubOps = operationsStorage.subscribe(() => setBookings(operationsStorage.getBookings()));
+      return () => {
+        unsubCat();
+        unsubOps();
+      };
+    }
+    return undefined;
   }, [hasAuth, loadBackendData]);
 
   const addLog = (providerId, operation, result, message, usedProviderId = '') => {
