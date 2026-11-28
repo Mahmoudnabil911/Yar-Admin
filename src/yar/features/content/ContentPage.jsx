@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { contentStorage } from '../../services/storage/contentStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { contentModel as M } from '../../services/models';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import ContentEditorDrawer from './ContentEditorDrawer';
+import { isAuthenticated } from '../../services/api/authApi';
+import { appContentApi } from '../../services/api/appContentApi';
+import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 
 const HERO = '/assets/content/tehran-airplane-window-v2.png';
 
@@ -17,12 +20,17 @@ const tabs = {
 };
 
 const states = {
-  published: 'منشور في المعاينة',
+  published: 'منشور',
   changes: 'منشور مع تعديلات مسودة',
   draft: 'مسودة',
   scheduled: 'مجدول',
   expired: 'منتهي',
   archived: 'مؤرشف',
+};
+
+const localStates = {
+  ...states,
+  published: 'منشور في المعاينة',
 };
 
 const targets = {
@@ -63,11 +71,47 @@ function normalizeSearch(val) {
 
 export default function ContentPage() {
   const { showToast } = useToast();
+  const hasAuth = isAuthenticated();
   const [tick, setTick] = useState(0);
 
+  const [remoteRecords, setRemoteRecords] = useState([]);
+  const [remotePackages, setRemotePackages] = useState([]);
+  const [loading, setLoading] = useState(hasAuth);
+  const [saving, setSaving] = useState(false);
+
+  const loadBackendData = useCallback(async () => {
+    if (!isAuthenticated()) return;
+    setLoading(true);
+    try {
+      const [contentRes, servicesRes] = await Promise.all([
+        appContentApi.listContent(undefined, 'ar'),
+        catalogAdminApi.getServices(false).catch(() => ({ items: [] })),
+      ]);
+      setRemoteRecords(Array.isArray(contentRes?.items) ? contentRes.items : []);
+      const pkgItems = (servicesRes?.items || [])
+        .filter((s) => s.service_type === 'package')
+        .map((s) => ({
+          id: String(s.id),
+          name: s.name || '',
+          status: s.active === false ? 'archived' : s.published ? 'published' : 'draft',
+          priceUSD: Number(s.price_usd || 0),
+          hotelOptions: [],
+        }));
+      setRemotePackages(pkgItems);
+    } catch (err) {
+      showToast(err.message || 'تعذر تحميل محتوى التطبيق من الخادم.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
   useEffect(() => {
-    return contentStorage.subscribe(() => setTick(t => t + 1));
-  }, []);
+    if (hasAuth) {
+      loadBackendData();
+      return undefined;
+    }
+    return contentStorage.subscribe(() => setTick((t) => t + 1));
+  }, [hasAuth, loadBackendData]);
 
   const [tab, setTab] = useState('home');
   const [query, setQuery] = useState('');
@@ -78,41 +122,71 @@ export default function ContentPage() {
   const [editingType, setEditingType] = useState('banners');
   const [editingRecord, setEditingRecord] = useState(null);
 
-  const records = contentStorage.getRecords();
-  const packages = catalogStorage.getRecords('packages');
+  const records = useMemo(
+    () => (hasAuth ? remoteRecords : contentStorage.getRecords()),
+    [hasAuth, remoteRecords, tick],
+  );
+  const packages = useMemo(
+    () => (hasAuth ? remotePackages : catalogStorage.getRecords('packages')),
+    [hasAuth, remotePackages, tick],
+  );
 
+  const activeStateLabels = hasAuth ? states : localStates;
   const kind = tab === 'home' ? 'banners' : tab;
-  const singleton = type => records.find(r => r.kind === type);
-  const working = r => r?.draft || r?.published || {};
-  const titleOf = r => {
+  const singleton = (type) => records.find((r) => r.kind === type);
+  const working = (r) => r?.draft || r?.published || {};
+  const titleOf = (r) => {
     const payload = working(r);
     return payload.title || payload.question || payload.city || 'محتوى بلا عنوان';
   };
 
-  const linkedPrice = payload => {
-    const linked = packages.find(item => item.id === payload.packageId && item.status === 'published');
-    if (!linked || !['5', '7'].includes(payload.nights)) return '';
+  const linkedPrice = (payload) => {
+    const linked = packages.find(
+      (item) => String(item.id) === String(payload.packageId) && item.status === 'published',
+    );
+    if (!linked) return '';
+    if (hasAuth && linked.priceUSD > 0) {
+      return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(linked.priceUSD);
+    }
+    if (!['5', '7'].includes(payload.nights)) return '';
     const field = payload.nights === '5' ? 'price5USD' : 'price7USD';
     const prices = (Array.isArray(linked.hotelOptions) ? linked.hotelOptions : [])
-      .map(opt => Number(opt[field]))
-      .filter(p => Number.isFinite(p) && p > 0);
+      .map((opt) => Number(opt[field]))
+      .filter((p) => Number.isFinite(p) && p > 0);
     return prices.length
       ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.min(...prices))
       : '';
   };
 
-  const effective = type => {
+  const effective = (type) => {
+    if (hasAuth) {
+      return records
+        .filter(
+          (r) =>
+            r.kind === type &&
+            !r.archived &&
+            r.published &&
+            ['published', 'changes'].includes(r.state || 'published'),
+        )
+        .sort((a, b) => (a.order || 0) - (b.order || 0))
+        .map((r) => ({ ...r, payload: r.published }));
+    }
     return M.live(records, type, M.today()).filter(
-      r => type !== 'banners' || r.payload.target !== 'package' || linkedPrice(r.payload)
+      (r) => type !== 'banners' || r.payload.target !== 'package' || linkedPrice(r.payload),
     );
   };
 
-  const stateBadge = r => {
-    const s = M.stateOf(r, M.today());
+  const getRecordState = (r) => {
+    if (hasAuth && r?.state) return r.state;
+    return M.stateOf(r, M.today());
+  };
+
+  const stateBadge = (r) => {
+    const s = getRecordState(r);
     return (
       <span className={`cms-state ${s}`}>
         <span />
-        {states[s] || 'مسودة'}
+        {activeStateLabels[s] || 'مسودة'}
       </span>
     );
   };
@@ -120,16 +194,18 @@ export default function ContentPage() {
   // List rows for current kind
   const { allRows, activeRows, rows } = useMemo(() => {
     if (tab === 'support') return { allRows: [], activeRows: [], rows: [] };
-    const all = records.filter(r => r.kind === kind).sort((a, b) => a.order - b.order);
-    const active = all.filter(r => !r.archived);
+    const all = records
+      .filter((r) => r.kind === kind)
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    const active = all.filter((r) => !r.archived);
     const q = normalizeSearch(query);
     const filtered = all.filter(
-      r =>
-        (filter === 'all' || M.stateOf(r, M.today()) === filter) &&
-        (!q || normalizeSearch(JSON.stringify(working(r))).includes(q))
+      (r) =>
+        (filter === 'all' || getRecordState(r) === filter) &&
+        (!q || normalizeSearch(JSON.stringify(working(r))).includes(q)),
     );
     return { allRows: all, activeRows: active, rows: filtered };
-  }, [records, kind, tab, filter, query, tick]);
+  }, [records, kind, tab, filter, query, tick, hasAuth]);
 
   const handleOpenAdd = () => {
     setEditingType(kind);
@@ -139,18 +215,104 @@ export default function ContentPage() {
 
   const handleOpenEdit = (type, rec) => {
     setEditingType(type);
-    setEditingRecord(rec);
+    setEditingRecord(rec || null);
     setDrawerOpen(true);
   };
 
-  const handleSave = (payload, publish) => {
+  const validatePublishFields = (kindType, p) => {
+    if (kindType === 'home') {
+      if (!String(p.title || '').trim()) return 'اكتب عنوان الرئيسية قبل النشر.';
+      if (!String(p.tagline || '').trim()) return 'اكتب النص التعريفي للرئيسية قبل النشر.';
+    } else if (kindType === 'banners') {
+      if (!String(p.title || '').trim()) return 'اكتب عنوان البنر قبل النشر.';
+      if (!String(p.image || '').trim()) return 'أضف صورة للبنر قبل النشر.';
+      if (!String(p.imageAlt || '').trim()) return 'اكتب وصف الصورة للقارئ (imageAlt) قبل النشر.';
+      if (!String(p.buttonLabel || '').trim()) return 'اكتب نص زر العرض قبل النشر.';
+      if (!String(p.target || '').trim()) return 'اختر وجهة الزر قبل النشر.';
+      if (p.target === 'package' && !String(p.packageId || '').trim())
+        return 'اختر الباقة المرتبطة قبل النشر.';
+    } else if (kindType === 'destinations') {
+      if (!String(p.city || '').trim()) return 'اختر الوجهة قبل النشر.';
+      if (!String(p.title || '').trim()) return 'اكتب عنوان الوجهة قبل النشر.';
+      if (!String(p.image || '').trim()) return 'أضف صورة للوجهة قبل النشر.';
+      if (!String(p.imageAlt || '').trim()) return 'اكتب وصف الصورة للقارئ (imageAlt) قبل النشر.';
+    } else if (kindType === 'notifications') {
+      if (!String(p.title || '').trim()) return 'اكتب عنوان الإشعار قبل النشر.';
+      if (!String(p.body || '').trim()) return 'اكتب نص الإشعار قبل النشر.';
+    } else if (kindType === 'faqs') {
+      if (!String(p.question || '').trim()) return 'اكتب السؤال قبل النشر.';
+      if (!String(p.answer || '').trim()) return 'اكتب الإجابة قبل النشر.';
+    } else if (kindType === 'support') {
+      if (!String(p.title || '').trim()) return 'اكتب عنوان الدعم قبل النشر.';
+      if (!String(p.whatsapp || '').trim()) return 'اكتب رقم واتساب قبل النشر.';
+    }
+    return '';
+  };
+
+  const handleSave = async (payload, publish) => {
+    if (hasAuth) {
+      if (publish) {
+        const errMsg = validatePublishFields(editingType, payload);
+        if (errMsg) throw new Error(errMsg);
+      }
+      setSaving(true);
+      try {
+        let savedItem;
+        if (editingRecord?.id) {
+          savedItem = await appContentApi.updateDraft(
+            editingRecord.id,
+            editingType,
+            editingRecord.revision ?? 0,
+            payload,
+          );
+          if (publish) {
+            const rev = savedItem?.revision ?? (editingRecord.revision ?? 0) + 1;
+            await appContentApi.publish(editingRecord.id, rev);
+          }
+        } else {
+          const maxOrder = allRows.reduce((m, r) => Math.max(m, Number(r.order || 0)), 0);
+          savedItem = await appContentApi.createDraft({
+            kind: editingType,
+            language: 'ar',
+            order: maxOrder + 1,
+            payload,
+          });
+          if (publish && savedItem?.id) {
+            try {
+              await appContentApi.publish(savedItem.id, savedItem.revision ?? 1);
+            } catch (pubErr) {
+              setEditingRecord(savedItem);
+              await loadBackendData();
+              throw pubErr;
+            }
+          }
+        }
+        await loadBackendData();
+        setDrawerOpen(false);
+        showToast(
+          publish
+            ? 'نُشرت النسخة على الخادم بنجاح.'
+            : 'حُفظت المسودة على الخادم، وبقيت النسخة المنشورة كما هي.',
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     try {
       const context = { packages };
-      const beforeIds = new Set(records.map(i => i.id));
-      let candidate = M.saveDraft(records, editingType, editingRecord?.id || null, payload, context);
+      const beforeIds = new Set(records.map((i) => i.id));
+      let candidate = M.saveDraft(
+        records,
+        editingType,
+        editingRecord?.id || null,
+        payload,
+        context,
+      );
       const saved = editingRecord
-        ? candidate.find(i => i.id === editingRecord.id)
-        : candidate.find(i => i.kind === editingType && !beforeIds.has(i.id));
+        ? candidate.find((i) => i.id === editingRecord.id)
+        : candidate.find((i) => i.kind === editingType && !beforeIds.has(i.id));
 
       if (!saved) throw new Error('تعذر تحديد مسودة المحتوى المحفوظة.');
       if (publish) candidate = M.publish(candidate, saved.id, context);
@@ -160,15 +322,27 @@ export default function ContentPage() {
       showToast(
         publish
           ? 'نُشرت النسخة في المعاينة المحلية.'
-          : 'حُفظت المسودة محليًا، وبقيت النسخة المنشورة كما هي.'
+          : 'حُفظت المسودة محليًا، وبقيت النسخة المنشورة كما هي.',
       );
     } catch (err) {
       throw err;
     }
   };
 
-  const handleDiscardDraft = () => {
+  const handleDiscardDraft = async () => {
     if (!editingRecord) return;
+    if (hasAuth) {
+      try {
+        await appContentApi.discardDraft(editingRecord.id, editingRecord.revision ?? 1);
+        await loadBackendData();
+        setDrawerOpen(false);
+        showToast('أُزيلت التعديلات المسودة على الخادم.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
     try {
       const next = M.discardDraft(records, editingRecord.id);
       contentStorage.commit(next);
@@ -179,7 +353,30 @@ export default function ContentPage() {
     }
   };
 
-  const handlePublishDirect = r => {
+  const handlePublishDirect = async (r) => {
+    if (hasAuth) {
+      const missingErr = validatePublishFields(r.kind, working(r));
+      if (missingErr) {
+        handleOpenEdit(r.kind, r);
+        showToast(missingErr, 'error');
+        return;
+      }
+      try {
+        await appContentApi.publish(r.id, r.revision ?? 1);
+        await loadBackendData();
+        showToast('نُشرت المسودة على الخادم.');
+      } catch (err) {
+        handleOpenEdit(r.kind, r);
+        showToast(
+          err?.code === 'invalid_request'
+            ? 'تعذر النشر: تأكد من اكتمال جميع الحقول المطلوبة (مثل وصف الصورة والنص) ثم أعد المحاولة.'
+            : err.message,
+          'error',
+        );
+      }
+      return;
+    }
+
     try {
       const context = { packages };
       const next = M.publish(records, r.id, context);
@@ -191,7 +388,18 @@ export default function ContentPage() {
     }
   };
 
-  const handleArchive = r => {
+  const handleArchive = async (r) => {
+    if (hasAuth) {
+      try {
+        await appContentApi.archive(r.id, r.revision ?? 1);
+        await loadBackendData();
+        showToast('أُرشف المحتوى على الخادم.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
     try {
       const next = M.archive(records, r.id);
       contentStorage.commit(next);
@@ -201,7 +409,18 @@ export default function ContentPage() {
     }
   };
 
-  const handleRestore = r => {
+  const handleRestore = async (r) => {
+    if (hasAuth) {
+      try {
+        await appContentApi.restore(r.id, r.revision ?? 1);
+        await loadBackendData();
+        showToast('أُعيد المحتوى كمسودة على الخادم.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
     try {
       const next = M.restore(records, r.id);
       contentStorage.commit(next);
@@ -211,7 +430,22 @@ export default function ContentPage() {
     }
   };
 
-  const handleMove = (r, delta) => {
+  const handleMove = async (r, delta) => {
+    if (hasAuth) {
+      const idx = activeRows.findIndex((item) => item.id === r.id);
+      const neighbor = activeRows[idx + delta];
+      if (!neighbor) return;
+      try {
+        const targetOrder = Number(neighbor.order ?? idx + delta);
+        await appContentApi.reorder(r.id, r.revision ?? 1, Math.max(0, targetOrder));
+        await loadBackendData();
+        showToast('حُدّث ترتيب المحتوى على الخادم.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
     try {
       const next = M.move(records, r.id, delta);
       contentStorage.commit(next);
@@ -224,11 +458,11 @@ export default function ContentPage() {
   // Preview interactive handlers
   const handleCtaClick = (target, msg = '') => {
     if (target === 'whatsapp') {
-      showToast(msg ? `معاينة رسالة الدعم: ${msg}` : 'محاكاة فتح محادثة دعم عبر واتساب.');
+      showToast(msg ? `معاينة رسالة الدعم: ${msg}` : 'فتح محادثة دعم عبر واتساب.');
     } else if (target === 'phone') {
-      showToast('محاكاة الاتصال برقم الدعم.');
+      showToast('الاتصال برقم الدعم.');
     } else {
-      showToast(`محاكاة فتح ${targets[target] || 'القسم'} داخل التطبيق.`);
+      showToast(`فتح ${targets[target] || 'القسم'} داخل التطبيق.`);
     }
   };
 
@@ -243,15 +477,19 @@ export default function ContentPage() {
           <h1 id="content-title" tabIndex="-1">
             محتوى التطبيق
           </h1>
-          <p>حرّر المحتوى واحتفظ بمسوداتك، ثم انشر النسخة التي تريد إظهارها في المعاينة المحلية.</p>
+          <p>
+            {hasAuth
+              ? 'حرّر المحتوى واحتفظ بمسوداتك، ثم انشر النسخة المعتمدة للمسافرين مباشرة من الخادم.'
+              : 'حرّر المحتوى واحتفظ بمسوداتك، ثم انشر النسخة التي تريد إظهارها في المعاينة المحلية.'}
+          </p>
         </div>
         <span className="cms-local-badge">
           <span className="tiny-dot green" />
-          محفوظ في هذا المتصفح
+          {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محفوظ في هذا المتصفح'}
         </span>
       </div>
 
-      {contentStorage.notice && (
+      {!hasAuth && contentStorage.notice && (
         <div className="cms-notice" role="status">
           {contentStorage.notice}
         </div>
@@ -320,7 +558,7 @@ export default function ContentPage() {
               </dl>
 
               <p className="cms-section-note">
-                تغيير الأرقام أو النصوص يحتاج نشرًا صريحًا في المعاينة. تجربة الزر لا تفتح اتصالًا أو ترسل رسالة.
+                تغيير الأرقام أو النصوص يحتاج نشرًا صريحًا ليظهر للمسافرين.
               </p>
             </section>
           ) : (
@@ -364,7 +602,8 @@ export default function ContentPage() {
                   <div>
                     <h2>{tab === 'home' ? 'البنرات والعروض' : tabs[tab]}</h2>
                     <p>
-                      {num(rows.length)} من {num(allRows.length)} مادة · {num(effective(kind).length)} ظاهرة في المعاينة
+                      {num(rows.length)} من {num(allRows.length)} مادة ·{' '}
+                      {num(effective(kind).length)} منشورة
                     </p>
                   </div>
                   <button className="button primary" type="button" onClick={handleOpenAdd}>
@@ -373,10 +612,10 @@ export default function ContentPage() {
                     {kind === 'banners'
                       ? 'بنر'
                       : kind === 'destinations'
-                      ? 'وجهة'
-                      : kind === 'notifications'
-                      ? 'إشعار'
-                      : 'سؤال'}
+                        ? 'وجهة'
+                        : kind === 'notifications'
+                          ? 'إشعار'
+                          : 'سؤال'}
                   </button>
                 </div>
 
@@ -386,16 +625,16 @@ export default function ContentPage() {
                     <input
                       type="search"
                       value={query}
-                      onChange={e => setQuery(e.target.value)}
+                      onChange={(e) => setQuery(e.target.value)}
                       placeholder="ابحث في عنوان المحتوى أو نصه…"
                     />
                   </label>
 
                   <label className="cms-filter-label">
                     <span className="sr-only">حالة المحتوى</span>
-                    <select value={filter} onChange={e => setFilter(e.target.value)}>
+                    <select value={filter} onChange={(e) => setFilter(e.target.value)}>
                       <option value="all">كل الحالات</option>
-                      {Object.entries(states).map(([k, label]) => (
+                      {Object.entries(activeStateLabels).map(([k, label]) => (
                         <option key={k} value={k}>
                           {label}
                         </option>
@@ -405,35 +644,42 @@ export default function ContentPage() {
                 </div>
 
                 <div className="cms-list">
-                  {rows.length ? (
-                    rows.map(record => {
+                  {loading ? (
+                    <div className="cms-empty">
+                      <Icon name="layers" />
+                      <strong>جاري تحميل المحتوى من الخادم...</strong>
+                    </div>
+                  ) : rows.length ? (
+                    rows.map((record) => {
                       const payload = working(record);
-                      const index = activeRows.findIndex(item => item.id === record.id);
+                      const index = activeRows.findIndex((item) => item.id === record.id);
                       const description = payload.body || payload.answer || '';
                       const publishedRef =
+                        !hasAuth &&
                         record.kind === 'banners' &&
                         record.published?.target === 'package' &&
                         !linkedPrice(record.published);
                       const draftRef =
+                        !hasAuth &&
                         record.kind === 'banners' &&
                         record.draft?.target === 'package' &&
                         !linkedPrice(record.draft);
                       const referenceNote = publishedRef
                         ? 'الباقة المرتبطة أو سعرها غير متاح حاليًا؛ يبقى البنر محفوظًا ولا يظهر في معاينة التطبيق.'
                         : draftRef
-                        ? 'رابط الباقة في المسودة يحتاج مراجعة قبل النشر.'
-                        : '';
+                          ? 'رابط الباقة في المسودة يحتاج مراجعة قبل النشر.'
+                          : '';
 
                       const meta =
                         record.kind === 'faqs'
                           ? faqCategories[payload.category]
                           : record.kind === 'notifications'
-                          ? `${notificationCategories[payload.category] || ''} · ${audiences[payload.audience] || ''}`
-                          : record.kind === 'destinations'
-                          ? payload.city
-                          : payload.target === 'package'
-                          ? `باقة مرتبطة · ${payload.nights || '—'} ليالٍ`
-                          : targets[payload.target] || '';
+                            ? `${notificationCategories[payload.category] || ''} · ${audiences[payload.audience] || ''}`
+                            : record.kind === 'destinations'
+                              ? payload.city
+                              : payload.target === 'package'
+                                ? `باقة مرتبطة · ${payload.nights || '—'} ليالٍ`
+                                : targets[payload.target] || '';
 
                       return (
                         <article
@@ -444,7 +690,11 @@ export default function ContentPage() {
                             <div className="cms-media cms-card-media">
                               {payload.image ? (
                                 <img
-                                  src={payload.image.startsWith('assets/') ? `/${payload.image}` : payload.image}
+                                  src={
+                                    payload.image.startsWith('assets/')
+                                      ? `/${payload.image}`
+                                      : payload.image
+                                  }
                                   alt={payload.imageAlt || titleOf(record)}
                                   loading="lazy"
                                 />
@@ -477,7 +727,8 @@ export default function ContentPage() {
                                   {' '}
                                   ·{' '}
                                   <bdi>
-                                    {payload.startDate || 'بداية مفتوحة'} ← {payload.endDate || 'نهاية مفتوحة'}
+                                    {payload.startDate || 'بداية مفتوحة'} ←{' '}
+                                    {payload.endDate || 'نهاية مفتوحة'}
                                   </bdi>
                                 </>
                               ) : null}
@@ -560,8 +811,8 @@ export default function ContentPage() {
               </section>
 
               <p className="cms-section-note">
-                الترتيب يغيّر تسلسل المحتوى داخل هذه المعاينة. حفظ المسودة يحافظ على النسخة المنشورة حتى تختار «نشر في
-                المعاينة».
+                الترتيب يغيّر تسلسل المحتوى داخل التطبيق. حفظ المسودة يحافظ على النسخة المنشورة حتى
+                تختار النشر.
               </p>
             </>
           )}
@@ -582,7 +833,7 @@ export default function ContentPage() {
           <div className="cms-device">
             <div className="cms-device-header">
               <img src="/assets/yar-logo.svg" alt="YAR" />
-              <span>معاينة محلية</span>
+              <span>{hasAuth ? 'بيانات حية' : 'معاينة محلية'}</span>
             </div>
 
             <div className="cms-preview-content">
@@ -603,8 +854,9 @@ export default function ContentPage() {
                   {effective('banners').length ? (
                     <>
                       <h3 className="cms-preview-section-title">باقات وعروض مختارة</h3>
-                      {effective('banners').map(item => {
-                        const price = item.payload.target === 'package' ? linkedPrice(item.payload) : '';
+                      {effective('banners').map((item) => {
+                        const price =
+                          item.payload.target === 'package' ? linkedPrice(item.payload) : '';
                         const imgSrc = item.payload.image?.startsWith('assets/')
                           ? `/${item.payload.image}`
                           : item.payload.image;
@@ -623,7 +875,9 @@ export default function ContentPage() {
                                       <strong>
                                         من <bdi>{price} $</bdi>
                                       </strong>
-                                      <small>{item.payload.nights} ليالٍ · للشخص عند حجز شخصين</small>
+                                      <small>
+                                        {item.payload.nights} ليالٍ · للشخص عند حجز شخصين
+                                      </small>
                                     </>
                                   ) : (
                                     <small>سعر الباقة المرتبطة غير متاح حاليًا</small>
@@ -650,7 +904,7 @@ export default function ContentPage() {
               ) : (
                 <>
                   {effective(tab).length ? (
-                    effective(tab).map(item => {
+                    effective(tab).map((item) => {
                       const p = item.payload;
                       const imgSrc = p.image?.startsWith('assets/') ? `/${p.image}` : p.image;
                       if (tab === 'destinations') {
@@ -725,7 +979,9 @@ export default function ContentPage() {
                       );
                     })
                   ) : (
-                    <p className="cms-preview-empty">لا يوجد محتوى منشور وسارٍ في هذا القسم اليوم.</p>
+                    <p className="cms-preview-empty">
+                      لا يوجد محتوى منشور وسارٍ في هذا القسم اليوم.
+                    </p>
                   )}
                 </>
               )}
@@ -733,8 +989,7 @@ export default function ContentPage() {
           </div>
 
           <p className="cms-preview-note">
-            المسودات والمؤرشف والمحتوى خارج فترة العرض لا يظهر هنا. الأزرار محاكاة داخل المعاينة، والإشعارات لا تُرسل
-            إلى المستخدمين.
+            المسودات والمؤرشف والمحتوى خارج فترة العرض لا يظهر هنا.
           </p>
         </aside>
       </div>
@@ -745,10 +1000,11 @@ export default function ContentPage() {
         onClose={() => setDrawerOpen(false)}
         type={editingType}
         record={editingRecord}
+        externalPackages={hasAuth ? packages : null}
+        isSubmitting={saving}
         onSave={handleSave}
         onDiscard={handleDiscardDraft}
       />
     </div>
   );
 }
-
