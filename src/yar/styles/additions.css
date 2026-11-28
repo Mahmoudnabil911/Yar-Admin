@@ -139,6 +139,33 @@ html[dir="rtl"] .yar-skeleton {
   background: var(--surface);
 }
 
+/* ---------- Overview Flight Providers Card Layout ---------- */
+.providers-panel #provider-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.providers-panel .provider-row {
+  min-width: 0;
+  gap: 10px;
+}
+.providers-panel .provider-mark {
+  flex-shrink: 0;
+}
+.providers-panel .provider-copy {
+  flex: 1;
+  min-width: 0;
+}
+.providers-panel .provider-copy strong,
+.providers-panel .provider-copy small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.providers-panel .provider-state {
+  flex-shrink: 0;
+}
+
 /* ---------- Top bar controls ---------- */
 .pop-anchor { position: relative; }
 .pref-button { color: var(--ink); border: 1px solid var(--border); width: 36px; height: 36px; }

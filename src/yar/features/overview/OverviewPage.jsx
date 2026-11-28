@@ -2,15 +2,21 @@ import { uiLocale } from '../../i18n/prefs';
 import OverviewWidget from '../../inbox/OverviewWidget';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Icon } from '../../components/ui/Icon';
-import { Skeleton, TableSkeleton } from '../../components/ui/Skeleton';
+import { Skeleton, TableSkeleton, ListRowsSkeleton } from '../../components/ui/Skeleton';
+import { useToast } from '../../components/ui/Toast';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsModel as M } from '../../services/models';
 import { can } from '../../auth/access';
 import { useSession } from '../../auth/useSession';
+import { isAuthenticated } from '../../services/api/authApi';
 import { bookingsApi } from '../../services/api/bookingsApi';
+import { suppliersApi } from '../../services/api/suppliersApi';
+import { flightsApi } from '../../services/api/flightsApi';
 
 export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   const session = useSession();
+  const toast = useToast();
+  const hasAuth = isAuthenticated();
   const isAdmin = can('overview.management_kpis');
   const canManageCatalog = can('catalog.manage');
   const [period, setPeriod] = useState('all');
@@ -31,7 +37,10 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   // Subscribe to storage updates
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(true);
-  const [providers, setProviders] = useState(() => catalogStorage.getRecords('providers'));
+  const [providers, setProviders] = useState(() => (hasAuth ? [] : catalogStorage.getRecords('providers')));
+  const [providersLoading, setProvidersLoading] = useState(hasAuth);
+  const [flightStatus, setFlightStatus] = useState(null);
+  const [togglingProviderId, setTogglingProviderId] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -63,13 +72,36 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   }, []);
 
   useEffect(() => {
-    const unsubCat = catalogStorage.subscribe(() => {
-      setProviders(catalogStorage.getRecords('providers'));
-    });
+    if (!hasAuth) {
+      const unsubCat = catalogStorage.subscribe(() => {
+        setProviders(catalogStorage.getRecords('providers'));
+      });
+      return () => {
+        unsubCat();
+      };
+    }
+    let active = true;
+    setProvidersLoading(true);
+    Promise.all([
+      suppliersApi.listAdminSuppliers().catch(() => suppliersApi.getSuppliers()),
+      flightsApi.getFlightStatus().catch(() => null),
+    ])
+      .then(([supRes, statusRes]) => {
+        if (!active) return;
+        const items = Array.isArray(supRes?.items) ? supRes.items : [];
+        setProviders(items);
+        if (statusRes) setFlightStatus(statusRes);
+      })
+      .catch(() => {
+        if (active) setProviders([]);
+      })
+      .finally(() => {
+        if (active) setProvidersLoading(false);
+      });
     return () => {
-      unsubCat();
+      active = false;
     };
-  }, []);
+  }, [hasAuth]);
 
   // Close menus on click outside
   useEffect(() => {
@@ -102,6 +134,31 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
 
   // Flight suppliers
   const flightSuppliers = useMemo(() => {
+    if (hasAuth) {
+      return providers
+        .filter((p) => p.service_type === 'flight' && p.active !== false)
+        .map((p) => {
+          const channelLabel =
+            { ndc: 'NDC', gds: 'GDS', direct: 'API', manual: 'يدوي' }[p.channel] ||
+            (p.integration === 'manual' ? 'يدوي' : 'API');
+          const enabled = p.operating_enabled !== false;
+          const isPartoReady =
+            flightStatus?.flights_configured &&
+            String(p.code || p.name || '').toLowerCase().includes('parto');
+          let conn = 'offline';
+          if (!enabled) conn = 'paused';
+          else if (p.connection_state && p.connection_state !== 'unconfigured') conn = p.connection_state;
+          else if (isPartoReady) conn = 'online';
+          return {
+            id: p.id,
+            name: p.name || `مورّد #${p.id}`,
+            source: channelLabel,
+            connection: conn,
+            operatingEnabled: enabled,
+            isServer: true,
+          };
+        });
+    }
     return providers
       .filter((p) => p.serviceType === 'flight' && p.status !== 'archived')
       .map((p, i) => {
@@ -121,9 +178,10 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           responseMs: i ? 1860 : 420,
           successRate: i ? 94.8 : 99.2,
           operatingEnabled: p.operatingEnabled !== false,
+          isServer: false,
         };
       });
-  }, [providers]);
+  }, [providers, hasAuth, flightStatus]);
 
   // Filtering for metrics & table
   const filteredBookings = useMemo(() => {
@@ -259,11 +317,27 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const handleToggleProvider = (id, currentEnabled) => {
+  const handleToggleProvider = async (id, currentEnabled) => {
+    if (togglingProviderId === id) return;
+    if (hasAuth) {
+      setTogglingProviderId(id);
+      try {
+        await suppliersApi.updateSupplier(id, { operating_enabled: !currentEnabled });
+        setProviders((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, operating_enabled: !currentEnabled } : p))
+        );
+        toast(!currentEnabled ? 'تم تفعيل المزوّد بنجاح.' : 'تم إيقاف المزوّد مؤقتاً.');
+      } catch (err) {
+        toast(err?.ar || err?.message || 'تعذر تحديث حالة المزوّد.');
+      } finally {
+        setTogglingProviderId(null);
+      }
+      return;
+    }
     try {
       catalogStorage.updateProvider(id, { operatingEnabled: !currentEnabled });
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   };
 
@@ -950,44 +1024,52 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           </div>
 
           <div id="provider-list">
-            {flightSuppliers.map((s) => {
-              const mark = s.name.charAt(0);
-              const isPaused = !s.operatingEnabled || s.connection === 'paused';
-              return (
-                <div className="provider-row" key={s.id}>
-                  <div className="provider-mark">{mark}</div>
-                  <div className="provider-copy">
-                    <strong>{s.name}</strong>
-                    <small>
-                      {s.source} ·{' '}
-                      {s.connection === 'offline' ? 'غير متاح' : `${s.responseMs} مللي ثانية`}
-                    </small>
+            {providersLoading && flightSuppliers.length === 0 ? (
+              <ListRowsSkeleton count={2} rowHeight={60} />
+            ) : flightSuppliers.length === 0 ? (
+              <p className="ops-note" style={{ margin: '8px 0' }}>
+                لا يوجد مزوّدو طيران مفعّلون حالياً.
+              </p>
+            ) : (
+              flightSuppliers.map((s) => {
+                const mark = s.name.charAt(0);
+                const isPaused = !s.operatingEnabled || s.connection === 'paused';
+                const statusLabel = isPaused
+                  ? 'متوقف'
+                  : s.connection === 'slow'
+                    ? 'بطيء'
+                    : s.connection === 'offline' || s.connection === 'unconfigured'
+                      ? 'غير متاح'
+                      : 'نشط';
+                const subLabel = s.isServer
+                  ? `${s.source} · ${statusLabel}`
+                  : `${s.source} · ${s.connection === 'offline' ? 'غير متاح' : `${s.responseMs} مللي ثانية`}`;
+                return (
+                  <div className="provider-row" key={s.id}>
+                    <div className="provider-mark">{mark}</div>
+                    <div className="provider-copy">
+                      <strong title={s.name}>{s.name}</strong>
+                      <small>{subLabel}</small>
+                    </div>
+                    <div className={`provider-state ${isPaused ? 'offline' : s.connection}`}>
+                      <span className="tiny-dot"></span>
+                      <span>{statusLabel}</span>
+                    </div>
+                    {canManageCatalog && (
+                      <button
+                        type="button"
+                        className="quiet-button"
+                        disabled={togglingProviderId === s.id}
+                        style={{ marginInlineStart: 6, fontSize: 11, padding: '3px 7px', flexShrink: 0 }}
+                        onClick={() => handleToggleProvider(s.id, s.operatingEnabled)}
+                      >
+                        {isPaused ? 'تفعيل' : 'إيقاف'}
+                      </button>
+                    )}
                   </div>
-                  <div className={`provider-state ${isPaused ? 'offline' : s.connection}`}>
-                    <span className="tiny-dot"></span>
-                    <span>
-                      {isPaused
-                        ? 'متوقف'
-                        : s.connection === 'slow'
-                          ? 'بطيء'
-                          : s.connection === 'offline'
-                            ? 'غير متاح'
-                            : 'نشط'}
-                    </span>
-                  </div>
-                  {canManageCatalog && (
-                    <button
-                      type="button"
-                      className="quiet-button"
-                      style={{ marginInlineStart: 6, fontSize: 11, padding: '3px 7px' }}
-                      onClick={() => handleToggleProvider(s.id, s.operatingEnabled)}
-                    >
-                      {isPaused ? 'تفعيل' : 'إيقاف'}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           {canManageCatalog && (
