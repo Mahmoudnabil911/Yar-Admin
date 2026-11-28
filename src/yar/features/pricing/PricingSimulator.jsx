@@ -165,7 +165,7 @@ export default function PricingSimulator({ rules, providers }) {
           </select>
         </label>
 
-        {sim.service === 'flight' && (
+        {!hasAuth && sim.service === 'flight' && (
           <div className="pr-form-grid pr-wide">
             <p className="pr-date-note pr-wide">
               نطاق الطيران اختياري. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن شركات الطيران عبر API.

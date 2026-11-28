@@ -30,6 +30,7 @@ export default function PricingRuleModal({
     value: '',
     startDate: '',
     endDate: '',
+    priority: 10,
     enabled: true,
     routeFrom: '',
     routeTo: '',
@@ -52,6 +53,7 @@ export default function PricingRuleModal({
         value: rule.value == null || Number.isNaN(rule.value) ? '' : String(rule.value),
         startDate: rule.startDate || '',
         endDate: rule.endDate || '',
+        priority: rule.priority != null ? Number(rule.priority) : 10,
         enabled: rule.enabled !== false,
         routeFrom: rule.routeFrom || '',
         routeTo: rule.routeTo || '',
@@ -65,7 +67,10 @@ export default function PricingRuleModal({
   const availableProviders = useMemo(() => {
     if (formData.service === 'all') return [];
     return providers.filter(
-      p => p.status === 'published' && p.operatingEnabled !== false && p.serviceType === formData.service
+      (p) =>
+        p.status === 'published' &&
+        p.operatingEnabled !== false &&
+        p.serviceType === formData.service,
     );
   }, [providers, formData.service]);
 
@@ -73,7 +78,7 @@ export default function PricingRuleModal({
     const pName =
       formData.providerId === 'all'
         ? 'جميع المزوّدين'
-        : providers.find(p => p.id === formData.providerId)?.name || 'مزوّد غير متاح';
+        : providers.find((p) => p.id === formData.providerId)?.name || 'مزوّد غير متاح';
     const sName = E.services[formData.service] || formData.service;
     const parts = [sName, pName, formData.currency];
 
@@ -91,7 +96,7 @@ export default function PricingRuleModal({
     return parts.join(' · ');
   }, [formData, providers]);
 
-  const handleSubmit = e => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     const hasAuth = isAuthenticated();
     if (hasAuth && (!formData.startDate || !formData.endDate)) {
@@ -100,7 +105,11 @@ export default function PricingRuleModal({
     }
     const record = normalize({
       ...formData,
-      id: formData.id || (hasAuth ? '' : `price-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`),
+      id:
+        formData.id ||
+        (hasAuth
+          ? ''
+          : `price-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`),
       value: formData.value === '' ? NaN : Number(formData.value),
     });
 
@@ -118,8 +127,8 @@ export default function PricingRuleModal({
   const valueHelp = isFixed
     ? `يُحتسب المبلغ بـ ${formData.currency} دون تحويل عملات.`
     : formData.kind === 'discount'
-    ? 'نسبة أكبر من 0 وحتى 100%.'
-    : 'نسبة أكبر من 0 وحتى 1000%.';
+      ? 'نسبة أكبر من 0 وحتى 100%.'
+      : 'نسبة أكبر من 0 وحتى 1000%.';
 
   return (
     <Drawer
@@ -129,8 +138,8 @@ export default function PricingRuleModal({
       badgeText="إعداد قاعدة تسعير"
     >
       <p className="drawer-note pr-form-note">
-        حدّد نطاق {kindLabels[formData.kind]} وعملته. المبلغ الثابت يُحتسب بالعملة المحددة، والنسبة تُطبّق على تكلفة
-        المزوّد للهامش أو على السعر الأصلي للخصم.
+        حدّد نطاق {kindLabels[formData.kind]} وعملته. المبلغ الثابت يُحتسب بالعملة المحددة، والنسبة
+        تُطبّق على تكلفة المزوّد للهامش أو على السعر الأصلي للخصم.
       </p>
 
       <form id="pr-rule-form" className="pr-form form-stack" onSubmit={handleSubmit}>
@@ -150,7 +159,7 @@ export default function PricingRuleModal({
               required
               maxLength="80"
               value={formData.name}
-              onChange={e => setFormData({ ...formData, name: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               placeholder="مثال: هامش الطيران العام"
             />
           </label>
@@ -160,7 +169,7 @@ export default function PricingRuleModal({
             <select
               id="pr-rule-service"
               value={formData.service}
-              onChange={e => {
+              onChange={(e) => {
                 const s = e.target.value;
                 setFormData({
                   ...formData,
@@ -183,10 +192,11 @@ export default function PricingRuleModal({
             <select
               id="pr-rule-currency"
               value={formData.currency}
-              onChange={e => setFormData({ ...formData, currency: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
+              disabled={isAuthenticated()}
             >
               <option value="IQD">دينار عراقي · IQD</option>
-              <option value="USD">دولار أمريكي · USD</option>
+              {!isAuthenticated() && <option value="USD">دولار أمريكي · USD</option>}
             </select>
           </label>
 
@@ -195,29 +205,32 @@ export default function PricingRuleModal({
             <select
               id="pr-rule-provider"
               value={formData.providerId}
-              onChange={e => setFormData({ ...formData, providerId: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, providerId: e.target.value })}
             >
               <option value="all">جميع المزوّدين</option>
-              {availableProviders.map(p => (
+              {availableProviders.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
-            <small>يظهر المزوّدون المنشورون للخدمة المختارة؛ القاعدة العامة تشمل جميع المزوّدين.</small>
+            <small>
+              يظهر المزوّدون المنشورون للخدمة المختارة؛ القاعدة العامة تشمل جميع المزوّدين.
+            </small>
           </label>
 
-          {formData.service === 'flight' && (
+          {!isAuthenticated() && formData.service === 'flight' && (
             <div className="pr-form-grid pr-wide">
               <p className="pr-date-note pr-wide">
-                نطاق الطيران اختياري. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن شركات الطيران عبر API.
+                نطاق الطيران اختياري. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن
+                شركات الطيران عبر API.
               </p>
               <label className="pr-field" htmlFor="pr-rule-routeFrom">
                 <span>مدينة المغادرة</span>
                 <select
                   id="pr-rule-routeFrom"
                   value={formData.routeFrom}
-                  onChange={e => setFormData({ ...formData, routeFrom: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, routeFrom: e.target.value })}
                 >
                   <option value="">كل المدن</option>
                   {Object.entries(E.routeCities).map(([code, city]) => (
@@ -233,7 +246,7 @@ export default function PricingRuleModal({
                 <select
                   id="pr-rule-routeTo"
                   value={formData.routeTo}
-                  onChange={e => setFormData({ ...formData, routeTo: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, routeTo: e.target.value })}
                 >
                   <option value="">كل المدن</option>
                   {Object.entries(E.routeCities).map(([code, city]) => (
@@ -253,7 +266,9 @@ export default function PricingRuleModal({
                   maxLength="24"
                   placeholder="مثال: IA"
                   value={formData.carrier}
-                  onChange={e => setFormData({ ...formData, carrier: e.target.value.toUpperCase() })}
+                  onChange={(e) =>
+                    setFormData({ ...formData, carrier: e.target.value.toUpperCase() })
+                  }
                 />
                 <small>أحرف إنجليزية وأرقام فقط، حتى 12 خانة.</small>
               </label>
@@ -263,7 +278,7 @@ export default function PricingRuleModal({
                 <select
                   id="pr-rule-cabin"
                   value={formData.cabin}
-                  onChange={e => setFormData({ ...formData, cabin: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, cabin: e.target.value })}
                 >
                   <option value="">كل المقصورات</option>
                   {Object.entries(E.cabins).map(([k, label]) => (
@@ -281,7 +296,7 @@ export default function PricingRuleModal({
             <select
               id="pr-rule-mode"
               value={formData.mode}
-              onChange={e => setFormData({ ...formData, mode: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, mode: e.target.value })}
             >
               <option value="percent">نسبة مئوية</option>
               <option value="fixed">مبلغ ثابت</option>
@@ -289,14 +304,17 @@ export default function PricingRuleModal({
           </label>
 
           <label className="pr-field" htmlFor="pr-rule-value">
-            <span>{valueLabel}<span className="required-mark">*</span></span>
+            <span>
+              {valueLabel}
+              <span className="required-mark">*</span>
+            </span>
             <NumberInput
               id="pr-rule-value"
               min={0}
               max={isFixed ? undefined : formData.kind === 'discount' ? 100 : 1000}
               required
               value={formData.value}
-              onChange={e => setFormData({ ...formData, value: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, value: e.target.value })}
             />
             <small>{valueHelp}</small>
           </label>
@@ -311,7 +329,7 @@ export default function PricingRuleModal({
               type="date"
               required={isAuthenticated()}
               value={formData.startDate}
-              onChange={e => setFormData({ ...formData, startDate: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
             />
           </label>
 
@@ -325,12 +343,30 @@ export default function PricingRuleModal({
               type="date"
               required={isAuthenticated()}
               value={formData.endDate}
-              onChange={e => setFormData({ ...formData, endDate: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
             />
           </label>
 
+          {isAuthenticated() && (
+            <label className="pr-field" htmlFor="pr-rule-priority">
+              <span>الأولوية</span>
+              <input
+                id="pr-rule-priority"
+                type="number"
+                min="1"
+                max="1000"
+                step="1"
+                value={formData.priority}
+                onChange={(e) =>
+                  setFormData({ ...formData, priority: Number(e.target.value) || 10 })
+                }
+              />
+            </label>
+          )}
+
           <p className="pr-date-note pr-wide">
-            التواريخ بتوقيت بغداد وتشمل يومي البداية والنهاية. اترك التاريخ فارغًا لفتح الحد المقابل.
+            التواريخ بتوقيت بغداد وتشمل يومي البداية والنهاية. اترك التاريخ فارغًا لفتح الحد
+            المقابل.
           </p>
         </div>
 
@@ -341,18 +377,16 @@ export default function PricingRuleModal({
             <Icon name="check" />
             {isSubmitting ? 'جاري الحفظ...' : 'حفظ القاعدة'}
           </button>
-          <button className="button secondary" type="button" onClick={onClose} disabled={isSubmitting}>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+          >
             إلغاء
           </button>
         </div>
-
-        <p className="pr-form-footnote">
-          {isAuthenticated()
-            ? 'تُحفظ القاعدة مباشرة على الخادم (API 191 / 192).'
-            : 'الحفظ محلي. لا ينشر عرضًا ولا يغيّر أسعارًا لدى المزوّدين.'}
-        </p>
       </form>
     </Drawer>
   );
 }
-

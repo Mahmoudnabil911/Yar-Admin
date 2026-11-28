@@ -178,6 +178,7 @@ export default function PricingPage() {
       value: '',
       startDate: '',
       endDate: '',
+      priority: 10,
       enabled: true,
       routeFrom: '',
       routeTo: '',
