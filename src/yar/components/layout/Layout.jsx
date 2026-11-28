@@ -12,7 +12,6 @@ export function Layout({
   onSearchChange,
   awaitingCount = 0,
   bookingsCount = 0,
-  inboxCount = 0,
   awaitingBookings = [],
   onOpenBooking,
   isMobileMenuOpen,
@@ -41,7 +40,6 @@ export function Layout({
         onNavigate={onNavigate}
         awaitingCount={awaitingCount}
         bookingsCount={bookingsCount}
-        inboxCount={inboxCount}
         isOpen={isMobileMenuOpen}
         onClose={onCloseMobileMenu}
         onSignOut={onSignOut}

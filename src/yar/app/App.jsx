@@ -5,7 +5,6 @@ import Layout from '../components/layout/Layout';
 import { Drawer } from '../components/ui/Drawer';
 import { LoadingState } from '../components/ui/LoadingState';
 import { bookingsApi } from '../services/api/bookingsApi';
-import { inboxApi } from '../services/api/inboxApi';
 import { auth, canSeePage, ALL_PAGES } from '../auth/access';
 import { useSession } from '../auth/useSession';
 import LoginScreen from '../auth/LoginScreen';
@@ -185,16 +184,6 @@ function Dashboard({ session }) {
     return () => { active = false; window.removeEventListener('yar:bookings-updated', onUpdate); window.removeEventListener('yar:bookings-loaded', onLoaded); };
   }, []);
   const awaitingBookings = useMemo(() => serverBookings.filter(b => b.status === 'awaiting'), [serverBookings]);
-  const [inboxCount, setInboxCount] = useState(0);
-  useEffect(() => {
-    let active = true;
-    if (canSeePage('inbox', session.role)) {
-      inboxApi.getInquiries()
-        .then(res => { if (active) setInboxCount(Array.isArray(res?.items) ? res.items.length : 0); })
-        .catch(() => { if (active) setInboxCount(0); });
-    }
-    return () => { active = false; };
-  }, [session.role]);
   const activeBooking = activeBookingId ? serverBookings.find(b => String(b.id) === String(activeBookingId) || String(b.rawId) === String(activeBookingId)) : null;
 
   const closeMenu = useCallback(() => setIsMobileMenuOpen(false), []);
@@ -243,7 +232,6 @@ function Dashboard({ session }) {
       onSearchChange={setGlobalQuery}
       awaitingCount={awaitingBookings.length}
       bookingsCount={serverBookings.length}
-      inboxCount={inboxCount}
       awaitingBookings={awaitingBookings}
       isMobileMenuOpen={isMobileMenuOpen}
       onToggleMobileMenu={() => setIsMobileMenuOpen(v => !v)}

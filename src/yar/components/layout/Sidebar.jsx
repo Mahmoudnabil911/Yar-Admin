@@ -38,7 +38,6 @@ export function Sidebar({
   onNavigate,
   awaitingCount = 0,
   bookingsCount = 0,
-  inboxCount = 0,
   isOpen,
   onClose,
   onSignOut,
@@ -75,7 +74,6 @@ export function Sidebar({
                 {(() => {
                   const navCount =
                     item.key === 'bookings' ? bookingsCount
-                    : item.key === 'inbox' ? inboxCount
                     : (item.badgeKey === 'awaiting' ? awaitingCount : 0);
                   if (navCount > 0) {
                     return (
