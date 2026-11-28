@@ -5,6 +5,8 @@ import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
 import { NumberInput } from '../../components/ui/NumberInput';
 
+import { isAuthenticated } from '../../services/api/authApi';
+
 const kindLabels = { markup: 'هامش ربح', discount: 'خصم' };
 const flightScopeKeys = ['routeFrom', 'routeTo', 'carrier', 'cabin'];
 
@@ -15,6 +17,7 @@ export default function PricingRuleModal({
   rules,
   providers,
   onSave,
+  isSubmitting = false,
 }) {
   const [formData, setFormData] = useState({
     id: '',
@@ -90,9 +93,14 @@ export default function PricingRuleModal({
 
   const handleSubmit = e => {
     e.preventDefault();
+    const hasAuth = isAuthenticated();
+    if (hasAuth && (!formData.startDate || !formData.endDate)) {
+      setError('يرجى تحديد تاريخ البداية وتاريخ النهاية للقاعدة.');
+      return;
+    }
     const record = normalize({
       ...formData,
-      id: formData.id || `price-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      id: formData.id || (hasAuth ? '' : `price-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`),
       value: formData.value === '' ? NaN : Number(formData.value),
     });
 
@@ -294,20 +302,28 @@ export default function PricingRuleModal({
           </label>
 
           <label className="pr-field" htmlFor="pr-rule-start">
-            <span>تاريخ البداية (اختياري)</span>
+            <span>
+              {isAuthenticated() ? 'تاريخ البداية' : 'تاريخ البداية (اختياري)'}
+              {isAuthenticated() && <span className="required-mark">*</span>}
+            </span>
             <input
               id="pr-rule-start"
               type="date"
+              required={isAuthenticated()}
               value={formData.startDate}
               onChange={e => setFormData({ ...formData, startDate: e.target.value })}
             />
           </label>
 
           <label className="pr-field" htmlFor="pr-rule-end">
-            <span>تاريخ النهاية (اختياري)</span>
+            <span>
+              {isAuthenticated() ? 'تاريخ النهاية' : 'تاريخ النهاية (اختياري)'}
+              {isAuthenticated() && <span className="required-mark">*</span>}
+            </span>
             <input
               id="pr-rule-end"
               type="date"
+              required={isAuthenticated()}
               value={formData.endDate}
               onChange={e => setFormData({ ...formData, endDate: e.target.value })}
             />
@@ -321,16 +337,20 @@ export default function PricingRuleModal({
         <p className="pr-form-scope">النطاق: {scopeText}</p>
 
         <div className="pr-form-actions">
-          <button className="button primary" type="submit">
+          <button className="button primary" type="submit" disabled={isSubmitting}>
             <Icon name="check" />
-            حفظ القاعدة
+            {isSubmitting ? 'جاري الحفظ...' : 'حفظ القاعدة'}
           </button>
-          <button className="button secondary" type="button" onClick={onClose}>
+          <button className="button secondary" type="button" onClick={onClose} disabled={isSubmitting}>
             إلغاء
           </button>
         </div>
 
-        <p className="pr-form-footnote">الحفظ محلي. لا ينشر عرضًا ولا يغيّر أسعارًا لدى المزوّدين.</p>
+        <p className="pr-form-footnote">
+          {isAuthenticated()
+            ? 'تُحفظ القاعدة مباشرة على الخادم (API 191 / 192).'
+            : 'الحفظ محلي. لا ينشر عرضًا ولا يغيّر أسعارًا لدى المزوّدين.'}
+        </p>
       </form>
     </Drawer>
   );

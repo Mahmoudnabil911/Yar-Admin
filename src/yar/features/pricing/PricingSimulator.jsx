@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { pricingEngine as E } from '../../services/models';
 import { Icon } from '../../components/ui/Icon';
 import { NumberInput } from '../../components/ui/NumberInput';
+import { isAuthenticated } from '../../services/api/authApi';
+import { pricingApi } from '../../services/api/pricingApi';
 
 const currencyLabels = { IQD: 'د.ع', USD: '$' };
 
@@ -21,6 +23,9 @@ export default function PricingSimulator({ rules, providers }) {
     date: E.today(),
     ...E.normalizeFlightScope(),
   });
+
+  const hasAuth = isAuthenticated();
+  const [serverPreview, setServerPreview] = useState(null);
 
   const availableProviders = useMemo(() => {
     return providers.filter(
@@ -54,6 +59,29 @@ export default function PricingSimulator({ rules, providers }) {
       return { error: err.message || 'راجع تكلفة المزوّد والخدمة والعملة وتاريخ الاختبار.' };
     }
   }, [calculationRules, sim, effectiveProviderId, providers]);
+
+  // Call API 116 pricing-preview when authenticated
+  useEffect(() => {
+    if (!hasAuth) return;
+    const numCost = Number(sim.cost);
+    if (!Number.isFinite(numCost) || numCost <= 0) {
+      setServerPreview(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const usdBase = sim.currency === 'USD' ? numCost : Math.round((numCost / 1513) * 100) / 100;
+      const supplierId = effectiveProviderId !== 'all' && /^\d+$/.test(effectiveProviderId) ? Number(effectiveProviderId) : undefined;
+      pricingApi
+        .previewPrice({
+          service_type: sim.service,
+          selling_base_usd: usdBase,
+          ...(supplierId ? { supplier_id: supplierId } : {}),
+        })
+        .then(data => setServerPreview(data))
+        .catch(() => setServerPreview(null));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [hasAuth, sim.cost, sim.currency, sim.service, effectiveProviderId]);
 
   const handleServiceChange = e => {
     const nextService = e.target.value;
@@ -297,7 +325,13 @@ export default function PricingSimulator({ rules, providers }) {
                   <bdi>{money(result.final, sim.currency)}</bdi>
                 </strong>
               </div>
-              <small>قيمة توضيحية للمحاكاة المحلية</small>
+              <small>
+                {hasAuth
+                  ? serverPreview
+                    ? 'محسوبة وفق قواعد الخادم الحية (API 116 / 190)'
+                    : 'محسوبة وفق قواعد الخادم الحية'
+                  : 'قيمة توضيحية للمحاكاة المحلية'}
+              </small>
             </div>
 
             {result.belowCost && (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { pricingStorage } from '../../services/storage/pricingStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { pricingEngine as E } from '../../services/models';
@@ -7,10 +7,14 @@ import Drawer from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import PricingSimulator from './PricingSimulator';
 import PricingRuleModal from './PricingRuleModal';
+import { isAuthenticated } from '../../services/api/authApi';
+import { pricingApi } from '../../services/api/pricingApi';
+import { suppliersApi } from '../../services/api/suppliersApi';
 
 const kindLabels = { markup: 'هامش ربح', discount: 'خصم' };
 const statusLabels = { active: 'سارية', disabled: 'متوقفة', scheduled: 'مجدولة', expired: 'منتهية', 'needs-review': 'تحتاج مراجعة' };
 const currencyLabels = { IQD: 'د.ع', USD: '$' };
+const OPEN_END_SENTINEL = '2099-12-31';
 
 function money(value, currency) {
   return `${new Intl.NumberFormat('en-US', {
@@ -36,13 +40,79 @@ function dateText(rule) {
   return `${rule.startDate} ← ${rule.endDate}`;
 }
 
+function mapServerRule(item) {
+  const hasFixed = Number(item.fixed_iqd || 0) > 0 && Number(item.percent || 0) === 0;
+  const startDate = item.date_from && String(item.date_from) !== 'false' ? String(item.date_from) : '';
+  const rawEnd = item.date_to && String(item.date_to) !== 'false' ? String(item.date_to) : '';
+  const endDate = rawEnd === OPEN_END_SENTINEL ? '' : rawEnd;
+
+  return {
+    id: String(item.id),
+    kind: item.kind === 'discount' ? 'discount' : 'markup',
+    name: item.name || '',
+    service: item.service_type || 'all',
+    providerId: item.supplier_id ? String(item.supplier_id) : 'all',
+    currency: 'IQD',
+    mode: hasFixed ? 'fixed' : 'percent',
+    value: hasFixed ? Number(item.fixed_iqd || 0) : Number(item.percent || 0),
+    startDate,
+    endDate,
+    enabled: item.active !== false,
+    priority: item.priority != null ? Number(item.priority) : 10,
+    routeFrom: '',
+    routeTo: '',
+    carrier: '',
+    cabin: '',
+  };
+}
+
+function mapServerSupplier(sup) {
+  return {
+    id: String(sup.id),
+    name: sup.name || `مورّد #${sup.id}`,
+    serviceType: sup.service_type || 'flight',
+    status: sup.active === false ? 'archived' : 'published',
+    operatingEnabled: sup.operating_enabled !== false,
+  };
+}
+
 export default function PricingPage() {
   const { showToast } = useToast();
+  const hasAuth = isAuthenticated();
   const [tick, setTick] = useState(0);
 
+  // Live backend state
+  const [remoteRules, setRemoteRules] = useState([]);
+  const [remoteProviders, setRemoteProviders] = useState([]);
+  const [loading, setLoading] = useState(hasAuth);
+  const [saving, setSaving] = useState(false);
+  const [deletedRemoteIds, setDeletedRemoteIds] = useState(() => new Set());
+  const [lastDeletedRemote, setLastDeletedRemote] = useState(null);
+
+  const loadBackendData = useCallback(async () => {
+    if (!isAuthenticated()) return;
+    setLoading(true);
+    try {
+      const [rulesRes, supRes] = await Promise.all([
+        pricingApi.listCommercialRules(100, 0),
+        suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
+      ]);
+      setRemoteRules((rulesRes.items || []).map(mapServerRule));
+      setRemoteProviders((supRes.items || []).map(mapServerSupplier));
+    } catch (err) {
+      showToast(err.message || 'تعذر تحميل قواعد الأسعار من الخادم.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
   useEffect(() => {
+    if (hasAuth) {
+      loadBackendData();
+      return undefined;
+    }
     return pricingStorage.subscribe(() => setTick(t => t + 1));
-  }, []);
+  }, [hasAuth, loadBackendData]);
 
   const [tab, setTab] = useState('markup'); // 'markup' | 'discount'
   const [query, setQuery] = useState('');
@@ -54,8 +124,17 @@ export default function PricingPage() {
   const [deleteDrawerOpen, setDeleteDrawerOpen] = useState(false);
   const [ruleToDelete, setRuleToDelete] = useState(null);
 
-  const rules = pricingStorage.getRules();
-  const providers = catalogStorage.getRecords('providers');
+  const rules = useMemo(() => {
+    if (hasAuth) {
+      return remoteRules.filter(r => !deletedRemoteIds.has(r.id));
+    }
+    return pricingStorage.getRules();
+  }, [hasAuth, remoteRules, deletedRemoteIds, tick]);
+
+  const providers = useMemo(() => {
+    if (hasAuth) return remoteProviders;
+    return catalogStorage.getRecords('providers');
+  }, [hasAuth, remoteProviders, tick]);
 
   const scopeText = rule => {
     const pName =
@@ -113,7 +192,40 @@ export default function PricingPage() {
     setModalOpen(true);
   };
 
-  const handleSaveRule = ruleRecord => {
+  const handleSaveRule = async ruleRecord => {
+    if (hasAuth) {
+      setSaving(true);
+      try {
+        const isUpdate = Boolean(ruleRecord.id && /^\d+$/.test(String(ruleRecord.id)));
+        const payload = {
+          name: String(ruleRecord.name || '').trim(),
+          kind: ruleRecord.kind === 'discount' ? 'discount' : 'markup',
+          service_type: ruleRecord.service || 'all',
+          supplier_id: ruleRecord.providerId && ruleRecord.providerId !== 'all' ? Number(ruleRecord.providerId) : null,
+          date_from: ruleRecord.startDate || E.today(),
+          date_to: ruleRecord.endDate || OPEN_END_SENTINEL,
+          percent: ruleRecord.mode === 'percent' ? Number(ruleRecord.value) || 0 : 0,
+          fixed_iqd: ruleRecord.mode === 'fixed' ? Number(ruleRecord.value) || 0 : 0,
+          priority: Number(ruleRecord.priority) || 10,
+          active: ruleRecord.enabled !== false,
+        };
+
+        if (isUpdate) {
+          await pricingApi.updateCommercialRule(ruleRecord.id, payload);
+        } else {
+          await pricingApi.createCommercialRule(payload);
+        }
+        await loadBackendData();
+        setModalOpen(false);
+        showToast('حُفظت قاعدة التسعير على الخادم.');
+      } catch (err) {
+        showToast(err.message || 'تعذر حفظ القاعدة على الخادم.', 'error');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     try {
       pricingStorage.saveRule(ruleRecord);
       setModalOpen(false);
@@ -123,7 +235,19 @@ export default function PricingPage() {
     }
   };
 
-  const handleToggle = r => {
+  const handleToggle = async r => {
+    if (hasAuth) {
+      const next = !r.enabled;
+      try {
+        await pricingApi.updateCommercialRule(r.id, { active: next });
+        setRemoteRules(prev => prev.map(item => (item.id === r.id ? { ...item, enabled: next } : item)));
+        showToast(next ? 'فُعّلت القاعدة على الخادم.' : 'أُوقفت القاعدة على الخادم.');
+      } catch (err) {
+        showToast(err.message || 'تعذر تحديث حالة القاعدة.', 'error');
+      }
+      return;
+    }
+
     try {
       pricingStorage.toggleRule(r.id);
       showToast(r.enabled ? 'أُوقفت القاعدة في المحاكاة.' : 'فُعّلت القاعدة في المحاكاة.');
@@ -132,8 +256,21 @@ export default function PricingPage() {
     }
   };
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (!ruleToDelete) return;
+    if (hasAuth) {
+      try {
+        await pricingApi.updateCommercialRule(ruleToDelete.id, { active: false });
+        setDeletedRemoteIds(prev => new Set(prev).add(ruleToDelete.id));
+        setLastDeletedRemote(ruleToDelete);
+        setDeleteDrawerOpen(false);
+        showToast('أُرشفت قاعدة التسعير على الخادم. يمكنك التراجع.');
+      } catch (err) {
+        showToast(err.message || 'تعذر مسح القاعدة من الخادم.', 'error');
+      }
+      return;
+    }
+
     try {
       pricingStorage.deleteRule(ruleToDelete.id);
       setDeleteDrawerOpen(false);
@@ -143,7 +280,25 @@ export default function PricingPage() {
     }
   };
 
-  const handleRestore = () => {
+  const handleRestore = async () => {
+    if (hasAuth) {
+      if (!lastDeletedRemote) return;
+      try {
+        await pricingApi.updateCommercialRule(lastDeletedRemote.id, { active: true });
+        setDeletedRemoteIds(prev => {
+          const next = new Set(prev);
+          next.delete(lastDeletedRemote.id);
+          return next;
+        });
+        setLastDeletedRemote(null);
+        await loadBackendData();
+        showToast('استُعيدت القاعدة على الخادم.');
+      } catch (err) {
+        showToast(err.message || 'تعذر استعادة القاعدة.', 'error');
+      }
+      return;
+    }
+
     try {
       pricingStorage.restoreDeleted();
       showToast('استُعيدت القاعدة كما كانت.');
@@ -166,7 +321,7 @@ export default function PricingPage() {
         </div>
         <span className="pr-local-badge">
           <span className="tiny-dot green" />
-          محاكاة محفوظة في هذا المتصفح
+          {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محاكاة محفوظة في هذا المتصفح'}
         </span>
       </div>
 
@@ -224,15 +379,17 @@ export default function PricingPage() {
               />
             </label>
 
-            {pricingStorage.notice && (
+            {!hasAuth && pricingStorage.notice && (
               <div className="pr-notice" role="status">
                 {pricingStorage.notice}
               </div>
             )}
 
-            {pricingStorage.deleted && (
+            {(hasAuth ? lastDeletedRemote : pricingStorage.deleted) && (
               <div className="pr-undo" role="status">
-                <span>مُسحت قاعدة «{pricingStorage.deleted.rule.name}».</span>
+                <span>
+                  مُسحت قاعدة «{hasAuth ? lastDeletedRemote.name : pricingStorage.deleted.rule.name}».
+                </span>
                 <button className="button secondary" type="button" onClick={handleRestore}>
                   التراجع عن المسح
                 </button>
@@ -240,7 +397,12 @@ export default function PricingPage() {
             )}
 
             <div className="pr-rule-list">
-              {filteredRules.length ? (
+              {loading ? (
+                <div className="pr-empty">
+                  <Icon name={tab === 'markup' ? 'wallet' : 'tag'} />
+                  <strong>جاري تحميل القواعد من الخادم...</strong>
+                </div>
+              ) : filteredRules.length ? (
                 filteredRules.map(r => {
                   const hasError = E.validate(r, rules, providers);
                   const statusKey = hasError ? 'needs-review' : E.status(r, today);
@@ -333,6 +495,7 @@ export default function PricingPage() {
         rules={rules}
         providers={providers}
         onSave={handleSaveRule}
+        isSubmitting={saving}
       />
 
       {/* Delete Confirmation Drawer */}
@@ -352,7 +515,7 @@ export default function PricingPage() {
               </strong>
             </div>
             <p className="drawer-note">
-              ستُزال هذه القاعدة من التسعير والمحاكاة للطلبات الجديدة. أسعار الحجوزات السابقة المحفوظة تبقى كما هي.
+              ستُزال هذه القاعدة من التسعير للطلبات الجديدة. أسعار الحجوزات السابقة المحفوظة تبقى كما هي.
               يمكنك التراجع عن آخر مسح من صفحة القواعد.
             </p>
             <div className="pr-form-actions" style={{ marginTop: '1.5rem' }}>
@@ -361,6 +524,7 @@ export default function PricingPage() {
                 type="button"
                 onClick={handleDeleteConfirm}
               >
+                <Icon name="close" />
                 تأكيد المسح
               </button>
               <button
@@ -377,4 +541,3 @@ export default function PricingPage() {
     </div>
   );
 }
-
