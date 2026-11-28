@@ -22,7 +22,9 @@ const pageTitles = {
   'provider-ops': 'ربط الطيران وواجهات API',
   pricing: 'الأسعار والخصومات',
   content: 'محتوى التطبيق',
-  staff: 'الموظفون والصلاحيات'
+  staff: 'الموظفون والصلاحيات',
+  profile: 'ملفي الشخصي',
+  'change-password': 'تغيير كلمة المرور'
 };
 
 const searchPlaceholders = {
@@ -163,7 +165,7 @@ export function Topbar({
                 <small>{ROLE_LABELS[session?.role]}</small>
               </div>
               <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onOpenProfile?.(); }}>ملفي الشخصي</button>
-              <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onOpenProfile?.(); }}>تغيير كلمة المرور</button>
+              <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onNavigate?.('change-password'); }}>تغيير كلمة المرور</button>
               <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onSignOut?.(); }}>
                 تسجيل الخروج
               </button>

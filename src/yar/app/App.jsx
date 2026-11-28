@@ -1,4 +1,4 @@
-import { Profile } from '../accounts/AccountUI';
+import { Profile, ChangePasswordPage } from '../accounts/AccountUI';
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSearchParams, useLocation } from '../lib/router';
 import Layout from '../components/layout/Layout';
@@ -97,9 +97,9 @@ function Dashboard({ session }) {
 
 
   const requestedPage = resolvePage(searchParams.get('page'), location.pathname);
-  const knownPage = ALL_PAGES.includes(requestedPage) || requestedPage === 'profile';
+  const knownPage = ALL_PAGES.includes(requestedPage) || requestedPage === 'profile' || requestedPage === 'change-password';
   const currentPage = knownPage ? requestedPage : 'overview';
-  const allowed = currentPage === 'profile' || canSeePage(currentPage, session.role);
+  const allowed = currentPage === 'profile' || currentPage === 'change-password' || canSeePage(currentPage, session.role);
   const currentEdit = searchParams.get('edit') || null;
 
   // Normalize legacy `?page=payments|gateways` to the canonical URL.
@@ -195,7 +195,8 @@ function Dashboard({ session }) {
       searchQuery: globalQuery, onSearchChange: setGlobalQuery, onNavigate: handleNavigate,
     };
     switch (currentPage) {
-      case 'profile': return <Profile />;
+      case 'profile': return <Profile onOpenChangePassword={() => handleNavigate('change-password')} />;
+      case 'change-password': return <ChangePasswordPage />;
       case 'inbox': return <InboxPage onNavigate={handleNavigate} externalQuery={globalQuery} />;
       case 'bookings':
         return (
