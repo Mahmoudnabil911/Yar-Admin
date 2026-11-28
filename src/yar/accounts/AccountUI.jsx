@@ -2,10 +2,11 @@ import React,{useState,useEffect} from 'react';
 import {Button} from '@/components/ui/button';
 import {usePrefs} from '../i18n/prefs';
 import * as R from './repository';
+import {isAuthenticated, authApi} from '../services/api/authApi';
 export function useAccounts(){const[,set]=useState(0);useEffect(()=>R.subscribeAccounts(()=>set(v=>v+1)),[]);}
 export function useWords(){const{lang}=usePrefs();return(ar,en)=>lang==='ar'?ar:en;}
 export function Field({label,...props}){return <label className="account-field"><span>{label}</span><input {...props}/></label>;}
-export function PasswordFields({current,setCurrent,password,setPassword,confirm,setConfirm}){const t=useWords();return <>{setCurrent&&<Field label={t('كلمة المرور الحالية','Current Password')} type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/>}<Field label={t('كلمة المرور الجديدة','New Password')} type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} required/><Field label={t('تأكيد كلمة المرور','Confirm Password')} type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/><small>{t('10 أحرف على الأقل، تتضمن حرفًا ورقمًا.','At least 10 characters, including a letter and a number.')}</small></>;}
+export function PasswordFields({current,setCurrent,password,setPassword,confirm,setConfirm}){const t=useWords();const hasAuth=isAuthenticated();return <>{setCurrent&&<Field label={<>{t('كلمة المرور الحالية','Current Password')}<span className="required-mark">*</span></>} type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/>}<Field label={<>{t('كلمة المرور الجديدة','New Password')}<span className="required-mark">*</span></>} type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} required/><Field label={<>{t('تأكيد كلمة المرور','Confirm Password')}<span className="required-mark">*</span></>} type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/><small>{hasAuth?t('12 إلى 128 حرفًا، تشمل حروفًا وأرقامًا.','12 to 128 characters, including letters and numbers.'):t('10 أحرف على الأقل، تتضمن حرفًا ورقمًا.','At least 10 characters, including a letter and a number.')}</small></>;}
 const errors={
  'Incorrect mobile number or password.':['رقم الهاتف أو كلمة المرور غير صحيحة.'],
  'Enter a valid Iraqi mobile number.':['أدخل رقم هاتف عراقي صحيحًا يبدأ بـ 07 أو +964.'],
@@ -55,8 +56,25 @@ export function errorText(error,lang){
  return error.en||error.message||'Action could not be completed.';
 }
 export function Profile({mandatory=false}){
- const t=useWords(),{lang}=usePrefs();useAccounts();const u=R.currentAccount();const[current,setCurrent]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const t=useWords(),{lang}=usePrefs();useAccounts();const hasAuth=isAuthenticated();const localUser=R.currentAccount();const[remoteUser,setRemoteUser]=useState(null);const[current,setCurrent]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{if(!hasAuth)return;authApi.getMe().then(me=>setRemoteUser(me)).catch(()=>{});},[hasAuth]);
+ const u=hasAuth?(remoteUser?{name:remoteUser.name,phoneE164:remoteUser.phone||'',email:''}:localUser):localUser;
  if(!u)return null;
- async function submit(e){e.preventDefault();setBusy(true);setMsg('');try{await R.changePassword(current,password,confirm);setCurrent('');setPassword('');setConfirm('');setMsg(t('تم تغيير كلمة المرور.','Password changed.'));}catch(e){setMsg(errorText(e,lang));}finally{setBusy(false);}}
- return <section className="account-page" data-no-translate><div className="eyebrow">YAR / {t('الحساب والأمان','Account & Security')}</div><h1>{mandatory?t('تغيير كلمة المرور مطلوب','Password Change Required'):t('ملفي الشخصي','My Profile')}</h1><p>{u.name} · <bdi>{u.phoneE164 || t('الهاتف يحتاج مراجعة المدير','Phone requires administrator review')}</bdi> {u.email}</p>{mandatory&&<p>{t('غيّر كلمة المرور الحالية قبل الوصول إلى لوحة التحكم.','Change your current password before accessing the dashboard.')}</p>}<form className="account-form" onSubmit={submit}><PasswordFields {...{current,setCurrent,password,setPassword,confirm,setConfirm}}/>{msg&&<p role="status">{msg}</p>}<Button disabled={busy} type="submit">{t('تغيير كلمة المرور','Change Password')}</Button></form></section>;
+ async function submit(e){
+  e.preventDefault();setBusy(true);setMsg('');
+  try{
+   if(hasAuth){
+    if(password!==confirm)throw new Error(t('كلمتا المرور غير متطابقتين.','Passwords must match.'));
+    if(password.length<12||password.length>128||!/[a-zA-Z]/.test(password)||!/\d/.test(password)){
+     throw new Error(t('كلمة المرور الجديدة يجب أن تكون 12 إلى 128 حرفاً وتشمل حروفاً وأرقاماً.','New password must be 12 to 128 characters with letters and digits.'));
+    }
+    const res=await authApi.changePassword(current,password);
+    setCurrent('');setPassword('');setConfirm('');
+    setMsg(res?.login_required?t('تم تغيير كلمة المرور بنجاح. تم إنهاء الجلسات السابقة، يرجى تسجيل الدخول مجدداً.','Password changed. Previous sessions revoked; please sign in again.'):t('تم تغيير كلمة المرور.','Password changed.'));
+    return;
+   }
+   await R.changePassword(current,password,confirm);setCurrent('');setPassword('');setConfirm('');setMsg(t('تم تغيير كلمة المرور.','Password changed.'));
+  }catch(e){setMsg(errorText(e,lang));}finally{setBusy(false);}
+ }
+ return <section className="account-page" data-no-translate><div className="eyebrow">YAR / {t('الحساب والأمان','Account & Security')}</div><h1>{mandatory?t('تغيير كلمة المرور مطلوب','Password Change Required'):t('ملفي الشخصي','My Profile')}</h1><p>{u.name} · <bdi>{u.phoneE164 || t('الهاتف يحتاج مراجعة المدير','Phone requires administrator review')}</bdi> {u.email}</p>{mandatory&&<p>{t('غيّر كلمة المرور الحالية قبل الوصول إلى لوحة التحكم.','Change your current password before accessing the dashboard.')}</p>}<form className="account-form" onSubmit={submit}><PasswordFields {...{current,setCurrent,password,setPassword,confirm,setConfirm}}/>{msg&&<p role="status">{msg}</p>}<Button disabled={busy} type="submit">{busy?t('جاري الحفظ...','Saving...'):t('تغيير كلمة المرور','Change Password')}</Button></form></section>;
 }

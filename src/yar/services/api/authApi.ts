@@ -590,4 +590,28 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
         });
         return await handleResponse<GenericDataResponse | null>(res);
       },
+
+      /**
+       * API 208 | Change own password and revoke sessions | تغيير كلمة المرور
+       * POST /api/v1/auth/password/change
+       */
+      async changePassword(
+        oldPassword: string,
+        newPassword: string
+      ): Promise<{ password_changed?: boolean; login_required?: boolean }> {
+        const baseUrl = getApiBaseUrl();
+        const res = await fetchWithAuth(`${baseUrl}/api/v1/auth/password/change`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            old_password: oldPassword,
+            new_password: newPassword,
+          }),
+        });
+        const data = await handleResponse<{ password_changed?: boolean; login_required?: boolean }>(res);
+        if (data?.login_required) {
+          clearStoredTokens();
+        }
+        return data || { password_changed: true };
+      },
     };
