@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { TableRowsSkeleton } from '../../components/ui/Skeleton';
 import { operationsModel as M } from '../../services/models';
 import { useToast } from '../../components/ui/Toast';
 import { bookingsApi } from '../../services/api/bookingsApi';
@@ -409,11 +410,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
             </thead>
             <tbody>
               {loading && rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: 24 }}>
-                    جاري تحميل التقرير...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={6} />
               ) : (
                 filtered.map(row => (
                   <tr key={row.rawId || row.id}>

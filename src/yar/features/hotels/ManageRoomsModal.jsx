@@ -3,6 +3,7 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { DetailSkeleton } from '../../components/ui/Skeleton';
 
 export function ManageRoomsModal({
   isOpen,
@@ -49,7 +50,7 @@ export function ManageRoomsModal({
       setRooms(hotelRooms);
       setRates(ratesRes.items || []);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'فشل تحميل بيانات الغرف والأسعار.');
+      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل تحميل بيانات الغرف والأسعار.'));
     } finally {
       setIsLoading(false);
     }
@@ -88,7 +89,7 @@ export function ManageRoomsModal({
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'فشل إضافة الغرفة على الخادم.');
+      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل إضافة الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRoom(false);
     }
@@ -116,7 +117,7 @@ export function ManageRoomsModal({
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'فشل إضافة سعر الغرفة على الخادم.');
+      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل إضافة سعر الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRate(false);
     }
@@ -266,9 +267,7 @@ export function ManageRoomsModal({
 
         {/* Loading state */}
         {isLoading ? (
-          <div style={{ textAlign: 'center', padding: '30px 0', color: 'var(--muted)' }}>
-            جاري تحميل الغرف والأسعار...
-          </div>
+          <DetailSkeleton sections={2} label="جاري تحميل الغرف والأسعار..." />
         ) : rooms.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 20px', background: 'var(--panel-alt, rgba(0,0,0,0.02))', borderRadius: 10, border: '1px dashed var(--border)' }}>
             <p style={{ margin: '0 0 12px', color: 'var(--muted)', fontSize: 13 }}>

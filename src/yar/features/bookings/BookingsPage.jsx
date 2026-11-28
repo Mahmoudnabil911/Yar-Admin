@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { Icon } from '../../components/ui/Icon';
 import { operationsModel as M } from '../../services/models';
 import { useToast } from '../../components/ui/Toast';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { bookingsApi } from '../../services/api/bookingsApi';
 
 export function BookingsPage({
@@ -392,7 +393,12 @@ export function BookingsPage({
         {/* Table */}
         <div className="table-scroll">
           {isSyncing && backendItems === null ? (
-            <div className="empty-state" role="status" style={{ padding: 40, textAlign: 'center' }}>جاري تحميل الحجوزات...</div>
+            <TableSkeleton
+              tableClassName="ops-table"
+              headers={['الطلب / العميل', 'الخدمة / المسار', 'تاريخ الإنشاء', 'المبلغ', 'المسؤول / المزوّد', 'الحالة', 'الإجراء']}
+              rows={8}
+              label="جاري تحميل الحجوزات..."
+            />
           ) : pageRows.length > 0 ? (
             <table className="ops-table">
               <thead>

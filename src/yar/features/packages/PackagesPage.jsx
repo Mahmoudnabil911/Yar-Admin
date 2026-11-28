@@ -11,6 +11,7 @@ import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { CardsGridSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import CatalogEditor from '../catalog/CatalogEditor';
 import { CreatePackageModal } from './CreatePackageModal';
@@ -403,9 +404,7 @@ export function PackagesPage({
 
       {/* Live Packages Grid */}
       {isLoading && packages.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 60, color: 'var(--muted)', fontSize: 14 }}>
-          جاري جلب الباقات السياحية من سيرفر Odoo...
-        </div>
+        <CardsGridSkeleton count={6} minCardWidth={320} cardHeight={210} />
       ) : filteredPackages.length === 0 ? (
         <div
           style={{

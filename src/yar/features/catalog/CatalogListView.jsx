@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { TableRowsSkeleton } from '../../components/ui/Skeleton';
 import { catalogTypes } from '../../services/models';
 import { catalogStorage, statusLabels, normalized } from '../../services/storage/catalogStorage';
 import { useToast } from '../../components/ui/Toast';
@@ -16,7 +17,8 @@ export function CatalogListView({
   externalRecords,
   externalProviders,
   onArchiveRecord,
-  syncNote
+  syncNote,
+  loading = false
 }) {
   const toast = useToast();
   const config = catalogTypes[catalogKey];
@@ -236,7 +238,21 @@ export function CatalogListView({
         {catalogKey === 'hotels' && <HotelFilters records={records} value={hotelFilters} onChange={v => { setHotelFilters(v); setPage(1); }} />}
 
         <div className="table-scroll">
-          {pageRows.length > 0 ? (
+          {loading && pageRows.length === 0 ? (
+            <table className="catalog-table">
+              <thead>
+                <tr>
+                  {config.columns.map(c => (
+                    <th scope="col" key={c.key}>{c.label}</th>
+                  ))}
+                  <th scope="col">الإجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                <TableRowsSkeleton rows={6} cols={config.columns.length + 1} />
+              </tbody>
+            </table>
+          ) : pageRows.length > 0 ? (
             <table className="catalog-table">
               <thead>
                 <tr>

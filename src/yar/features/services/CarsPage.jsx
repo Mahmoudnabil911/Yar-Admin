@@ -4,6 +4,7 @@ import CatalogEditor from '../catalog/CatalogEditor';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { useToast } from '../../components/ui/Toast';
 
 function mapServiceStatus(service) {
   if (service.active === false) return 'archived';
@@ -60,6 +61,7 @@ export function CarsPage({
   const onEdit = propOnEdit || setLocalEditId;
   const onBack = propOnBack || (() => setLocalEditId(null));
 
+  const toast = useToast();
   const hasAuth = isAuthenticated();
   const [cars, setCars] = useState([]);
   const [providers, setProviders] = useState([]);
@@ -92,7 +94,8 @@ export function CarsPage({
 
   useEffect(() => {
     if (!hasAuth) return;
-    fetchCarsData().catch(() => {
+    fetchCarsData().catch((err) => {
+      toast.showToast(err?.ar || err?.message || 'تعذر تحميل بيانات السيارات من الخادم.');
       setHasLoaded(true);
     });
   }, [hasAuth, fetchCarsData]);
@@ -315,6 +318,7 @@ export function CarsPage({
       externalProviders={providers}
       onArchiveRecord={handleArchiveCar}
       syncNote="متصل بالخادم · بيانات حية"
+      loading={hasAuth && !hasLoaded}
     />
   );
 }

@@ -108,9 +108,9 @@ export interface NotificationItem {
 
 export interface PublicContactPayload {
   name: string;
+  phone: string;
   subject: string;
   message: string;
-  phone?: string;
   email?: string;
 }
 

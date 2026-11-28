@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useMemo } from 'react';
 import { Icon } from './Icon';
 
 const ToastContext = createContext({
@@ -33,10 +33,12 @@ export function ToastProvider({ children }) {
 }
 
 export function useToast() {
-  const context = useContext(ToastContext);
-  const fn = (...args) => context.showToast(...args);
-  fn.showToast = context.showToast;
-  return fn;
+  const { showToast } = useContext(ToastContext);
+  return useMemo(() => {
+    const fn = (...args) => showToast(...args);
+    fn.showToast = showToast;
+    return fn;
+  }, [showToast]);
 }
 
 export default ToastProvider;

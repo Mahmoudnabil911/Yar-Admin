@@ -4,6 +4,7 @@ import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import HotelEditor from './HotelEditor';
 import CreateHotelModal from './CreateHotelModal';
@@ -183,7 +184,7 @@ export function HotelsPage({
       setRooms(roomsRes.items || []);
       setRoomRates(ratesRes.items || []);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'تعذر تحميل بيانات الفنادق.';
+      const msg = err?.ar || (err instanceof Error ? err.message : 'تعذر تحميل بيانات الفنادق.');
       setErrorMsg(msg);
     } finally {
       setIsLoading(false);
@@ -471,9 +472,12 @@ export function HotelsPage({
         {/* Hotels Table */}
         <div className="table-scroll">
           {isLoading && hotels.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '50px 0', color: 'var(--muted)' }}>
-              جاري تحميل الفنادق من السيرفر...
-            </div>
+            <TableSkeleton
+              tableClassName="catalog-table"
+              headers={['الفندق', 'المدينة', 'التصنيف', 'الغرف والخيارات', 'أنظمة الوجبات', 'تبدأ من', 'الدخول / الخروج', 'الحالة', 'الإجراءات']}
+              rows={6}
+              label="جاري تحميل الفنادق من السيرفر..."
+            />
           ) : pageRows.length > 0 ? (
             <table className="catalog-table">
               <thead>

@@ -6,12 +6,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok && (response.status === 502 || response.status === 504)) {
     throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', response.status);
   }
-  const envelope = await response.json();
-  if (!envelope.success) {
+  if (!response.ok && response.status === 503) {
+    throw new ApiAuthError('الخدمة مشغولة حالياً، يرجى المحاولة بعد قليل.', 'Service temporarily unavailable.', 'service_unavailable', response.status);
+  }
+  let envelope: any;
+  try {
+    envelope = await response.json();
+  } catch {
+    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Could not parse server response.', 'parse_error', response.status);
+  }
+  if (!response.ok || !envelope?.success) {
     throw new ApiAuthError(
-      envelope.message?.ar || 'تعذر تنفيذ العملية المالية.',
-      envelope.message?.en || 'Finance request failed.',
-      envelope.error?.code || `http_${response.status}`,
+      envelope?.message?.ar || 'تعذر تنفيذ العملية المالية.',
+      envelope?.message?.en || 'Finance request failed.',
+      envelope?.error?.code || `http_${response.status}`,
       response.status,
     );
   }

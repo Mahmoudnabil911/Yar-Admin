@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Plus, RefreshCw, Search, X, KeyRound, Pencil, UserCheck, UserX, History } from 'lucide-react';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/Toast';
+import { TableRowsSkeleton, ListRowsSkeleton } from '../components/ui/Skeleton';
 import { usePrefs } from '../i18n/prefs';
 import { useWords, useAccounts, Field, PasswordFields, errorText } from './AccountUI';
 import * as R from './repository';
@@ -305,11 +306,7 @@ export default function UsersPage() {
               </thead>
               <tbody>
                 {loadingUsers ? (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: 24 }}>
-                      {t('جاري تحميل الحسابات من الخادم...', 'Loading accounts from server...')}
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={6} cols={8} />
                 ) : (
                   users
                     .filter(
@@ -466,7 +463,7 @@ export default function UsersPage() {
             {modal.kind === 'activity' ? (
               hasAuth ? (
                 loadingAudit ? (
-                  <p>{t('جاري تحميل سجل النشاط...', 'Loading audit log...')}</p>
+                  <ListRowsSkeleton count={4} rowHeight={58} />
                 ) : remoteAudit.length === 0 ? (
                   <p>{t('لا توجد سجلات نشاط مسجلة لهذا الحساب.', 'No audit activity recorded for this account.')}</p>
                 ) : (

@@ -6,6 +6,7 @@ import { useToast } from '../../components/ui/Toast';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { bookingsApi } from '../../services/api/bookingsApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { DetailSkeleton } from '../../components/ui/Skeleton';
 
 export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   const toast = useToast();
@@ -21,6 +22,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteVoucher, setRemoteVoucher] = useState(null);
   const [voucherLoading, setVoucherLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -65,7 +67,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   const [assignedId, setAssignedId] = useState(() => booking?.assignedId || '');
   const [followupNote, setFollowupNote] = useState('');
 
-  if (!booking) return <div className="ops-note" role="status">{remoteLoading ? 'جاري تحميل بيانات الحجز...' : (errorMsg || 'تعذر تحميل الحجز.')}</div>;
+  if (!booking) return remoteLoading ? <DetailSkeleton sections={3} label="جاري تحميل بيانات الحجز..." /> : <div className="ops-note" role="alert">{errorMsg || 'تعذر تحميل الحجز.'}</div>;
 
   const b = { collected: Number(booking.collected_iqd) || 0, refunded: Number(booking.refunded_iqd) || 0, netCollected: (Number(booking.collected_iqd) || 0) - (Number(booking.refunded_iqd) || 0), balance: Number(booking.due_iqd) || 0, supplierPaid: 0 };
   const pStatus = b.balance <= 0 && Number(booking.total_iqd) > 0 ? 'paid' : 'pending';
@@ -86,7 +88,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
     try {
       setRemoteVoucher(await bookingsApi.getVoucher(booking.rawId));
     } catch (err) {
-      setErrorMsg(err.message || 'تعذر تحميل القسيمة.');
+      setErrorMsg(err?.ar || err?.message || 'تعذر تحميل القسيمة.');
     } finally {
       setVoucherLoading(false);
     }
@@ -94,6 +96,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
 
   const handleTransition = async e => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
     if (targetStatus === 'cancelled' || targetStatus === 'issued') {
       const ok = await confirm({
@@ -105,6 +108,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
       });
       if (!ok) return;
     }
+    setSubmitting(true);
     try {
       if (isRemoteBooking) {
         let updatedRecord;
@@ -122,13 +126,17 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
         throw new Error('الحالة المطلوبة غير مدعومة.');
       }
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(err?.ar || err?.message || 'تعذر تحديث حالة الحجز.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleSaveNoteAndAssign = async e => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
+    setSubmitting(true);
     try {
       if (isRemoteBooking && assignedId !== booking.assignedId) {
         if (!assignedId) throw new Error('إلغاء تعيين الموظف غير متاح من الـAPI.');
@@ -144,7 +152,9 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
       if (isRemoteBooking) window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
       toast(isRemoteBooking ? 'حُفظت المتابعة والإسناد على الخادم.' : 'حُفظت المتابعة والإسناد.');
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(err?.ar || err?.message || 'تعذر حفظ المتابعة والإسناد.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -259,8 +269,8 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
               </>
             )}
 
-            <button type="submit" className="button primary wide">
-              {isRemoteBooking ? 'تطبيق الإجراء على الخادم' : 'تطبيق الإجراء المحلي'}
+            <button type="submit" className="button primary wide" disabled={submitting}>
+              {submitting ? 'جاري التنفيذ...' : isRemoteBooking ? 'تطبيق الإجراء على الخادم' : 'تطبيق الإجراء المحلي'}
             </button>
           </form>
         </section>
@@ -294,8 +304,8 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
             />
           </label>
 
-          <button type="submit" className="button secondary wide">
-            حفظ المتابعة
+          <button type="submit" className="button secondary wide" disabled={submitting}>
+            {submitting ? 'جاري الحفظ...' : 'حفظ المتابعة'}
           </button>
         </form>
       </section>

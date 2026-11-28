@@ -8,6 +8,7 @@ import { can } from '../../auth/access';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { TableSkeleton, DetailSkeleton } from '../../components/ui/Skeleton';
 
 const labels = {
   topup: 'شحن رصيد',
@@ -364,10 +365,12 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
 
         <div className="ops-table-wrap table-scroll">
           {loading ? (
-            <div className="aud-loading" style={{ padding: 40, textAlign: 'center' }}>
-              <div className="aud-spinner" style={{ margin: '0 auto 12px' }} />
-              <p style={{ color: 'var(--muted)' }}>جاري تحميل أرصدة الموردين من الخادم...</p>
-            </div>
+            <TableSkeleton
+              tableClassName="ops-table credit-accounts"
+              headers={['المورّد', 'الرصيد المتاح', 'شحن الرصيد', 'خصومات الإصدار', 'الإرجاع', 'الإجراء']}
+              rows={5}
+              label="جاري تحميل أرصدة الموردين من الخادم..."
+            />
           ) : (
             <table className="ops-table credit-accounts">
               <thead>
@@ -536,10 +539,7 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
             <h3>كشف حركات الحساب</h3>
 
             {drawerLoading ? (
-              <div className="aud-loading" style={{ padding: 30, textAlign: 'center' }}>
-                <div className="aud-spinner" style={{ margin: '0 auto 10px' }} />
-                <p style={{ color: 'var(--muted)' }}>جاري تحميل كشف الحساب من الخادم...</p>
-              </div>
+              <DetailSkeleton sections={2} label="جاري تحميل كشف الحساب من الخادم..." />
             ) : drawerError ? (
               <div className="ops-form-error wide" role="alert" style={{ marginBottom: 16 }}>
                 <p>{drawerError}</p>

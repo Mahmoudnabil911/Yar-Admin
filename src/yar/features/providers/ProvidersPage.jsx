@@ -5,6 +5,7 @@ import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
 import { AddSupplierModal } from '../suppliers/AddSupplierModal';
 import { can } from '../../auth/access';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 
 const serviceLabels = {
   flight: 'طيران',
@@ -165,10 +166,12 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
 
         <div className="ops-table-wrap table-scroll">
           {loading ? (
-            <div className="aud-loading" style={{ padding: 40, textAlign: 'center' }}>
-              <div className="aud-spinner" style={{ margin: '0 auto 12px' }} />
-              <p style={{ color: 'var(--muted)' }}>جاري تحميل قائمة المزوّدين من الخادم...</p>
-            </div>
+            <TableSkeleton
+              tableClassName="ops-table catalog-table"
+              headers={['المزوّد', 'الكود', 'نوع الخدمة', 'بيانات الاتصال', 'طريقة الإدارة', 'بيئة التشغيل', 'الحالة', 'الإجراء']}
+              rows={6}
+              label="جاري تحميل قائمة المزوّدين من الخادم..."
+            />
           ) : (
             <table className="ops-table catalog-table">
               <thead>

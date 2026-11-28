@@ -5,6 +5,7 @@ import { useToast } from '../../components/ui/Toast';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { audienceApi } from '../../services/api/audienceApi';
 import UserDetailsDrawer from './UserDetailsDrawer';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 
 const tabs = [
   { key: 'users', label: 'المستخدمون المسجلون', icon: 'users' },
@@ -31,15 +32,6 @@ function ErrorState({ error, retry, title = 'تعذر جلب البيانات' }
           <Icon name="layers" /> إعادة المحاولة
         </button>
       )}
-    </div>
-  );
-}
-
-function LoadingState({ label = 'جاري التحميل...' }) {
-  return (
-    <div className="aud-loading" role="status">
-      <div className="aud-spinner" aria-hidden="true" />
-      <span>{label}</span>
     </div>
   );
 }
@@ -264,7 +256,14 @@ export default function AudiencePage() {
             </div>
 
             {loading ? (
-              <LoadingState label="جاري تحميل مستخدمي لوحة التحكم..." />
+              <div className="table-scroll">
+                <TableSkeleton
+                  tableClassName="aud-user-table"
+                  headers={['المستخدم', 'الهاتف', 'الدور', 'الحالة', 'التحقق', 'التفاصيل']}
+                  rows={6}
+                  label="جاري تحميل مستخدمي لوحة التحكم..."
+                />
+              </div>
             ) : error ? (
               <ErrorState error={error} retry={loadData} title="تعذر جلب المستخدمين" />
             ) : (
@@ -408,7 +407,14 @@ export default function AudiencePage() {
             </div>
 
             {loading ? (
-              <LoadingState label="جاري تحميل مستخدمي التطبيق..." />
+              <div className="table-scroll">
+                <TableSkeleton
+                  tableClassName="aud-user-table"
+                  headers={['العميل', 'الهاتف', 'الحالة', 'التحقق', 'الحجوزات', 'التفاصيل']}
+                  rows={6}
+                  label="جاري تحميل مستخدمي التطبيق..."
+                />
+              </div>
             ) : error ? (
               <ErrorState error={error} retry={loadData} title="تعذر جلب مستخدمي التطبيق" />
             ) : (

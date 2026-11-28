@@ -74,6 +74,8 @@ export interface BookingItem extends Partial<BookingRecord> {
 
 export interface ListBookingsParams {
   limit?: number;
+  offset?: number;
+  status?: string;
 }
 
 interface CachedBookings {
@@ -114,11 +116,19 @@ async function handleBookingResponse<T>(res: Response): Promise<T> {
   if (!res.ok && (res.status === 502 || res.status === 504)) {
     throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', res.status);
   }
-  const json = await res.json();
-  if (!json.success) {
-    const code = json.error?.code || `http_${res.status}`;
-    const ar = json.message?.ar || 'حدث خطأ في استرجاع الحجوزات.';
-    const en = json.message?.en || 'Failed to process bookings request.';
+  if (!res.ok && res.status === 503) {
+    throw new ApiAuthError('الخدمة مشغولة حالياً، يرجى المحاولة بعد قليل.', 'Service temporarily unavailable.', 'service_unavailable', res.status);
+  }
+  let json: any;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Could not parse server response.', 'parse_error', res.status);
+  }
+  if (!res.ok || !json?.success) {
+    const code = json?.error?.code || `http_${res.status}`;
+    const ar = json?.message?.ar || 'حدث خطأ في استرجاع الحجوزات.';
+    const en = json?.message?.en || 'Failed to process bookings request.';
     throw new ApiAuthError(ar, en, code, res.status);
   }
   return json.data as T;

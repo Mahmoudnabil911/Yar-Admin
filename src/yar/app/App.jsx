@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspens
 import { useSearchParams, useLocation } from '../lib/router';
 import Layout from '../components/layout/Layout';
 import { Drawer } from '../components/ui/Drawer';
+import { LoadingState } from '../components/ui/LoadingState';
 import { bookingsApi } from '../services/api/bookingsApi';
 import { auth, canSeePage, ALL_PAGES } from '../auth/access';
 import { useSession } from '../auth/useSession';
@@ -242,7 +243,7 @@ function Dashboard({ session }) {
       onSignOut={() => auth.signOut()}
       onOpenProfile={() => handleNavigate('profile')}
     >
-      <Suspense fallback={<div className="page-loading" role="status">جاري التحميل...</div>}>
+      <Suspense fallback={<LoadingState />}>
         {renderCurrentPage()}
       </Suspense>
 

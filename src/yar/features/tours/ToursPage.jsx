@@ -4,6 +4,7 @@ import CatalogEditor from '../catalog/CatalogEditor';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { useToast } from '../../components/ui/Toast';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -98,6 +99,7 @@ export function ToursPage({
   const onEdit = propOnEdit || setLocalEditId;
   const onBack = propOnBack || (() => setLocalEditId(null));
 
+  const toast = useToast();
   const hasAuth = isAuthenticated();
   const [tours, setTours] = useState([]);
   const [providers, setProviders] = useState([]);
@@ -137,7 +139,8 @@ export function ToursPage({
 
   useEffect(() => {
     if (!hasAuth) return;
-    fetchToursData().catch(() => {
+    fetchToursData().catch((err) => {
+      toast.showToast(err?.ar || err?.message || 'تعذر تحميل بيانات الجولات من الخادم.');
       setHasLoaded(true);
     });
   }, [hasAuth, fetchToursData]);
@@ -363,6 +366,7 @@ export function ToursPage({
       externalProviders={providers}
       onArchiveRecord={handleArchiveTour}
       syncNote="متصل بالخادم · بيانات حية"
+      loading={hasAuth && !hasLoaded}
     />
   );
 }

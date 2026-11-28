@@ -3,6 +3,7 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 
 export function ManagePackageOptionsModal({
   isOpen,
@@ -142,9 +143,7 @@ export function ManagePackageOptionsModal({
           </div>
 
           {isLoading ? (
-            <div style={{ textAlign: 'center', padding: 20, color: 'var(--muted)', fontSize: 13 }}>
-              جاري جلب خيارات الباقة من الخادم...
-            </div>
+            <ListRowsSkeleton count={3} rowHeight={64} />
           ) : options.length === 0 ? (
             <div
               style={{

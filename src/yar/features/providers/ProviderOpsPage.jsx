@@ -2,6 +2,7 @@ import PartoFlightPanel from './PartoFlightPanel';
 import { uiLocale } from '../../i18n/prefs';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsStorage } from '../../services/storage/operationsStorage';
 import { Drawer } from '../../components/ui/Drawer';
@@ -485,9 +486,12 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
 
         <div className="table-scroll">
           {loading ? (
-            <div style={{ padding: 36, textAlign: 'center', color: 'var(--muted)' }}>
-              جاري تحميل مزوّدي الطيران وحالة الربط من الخادم...
-            </div>
+            <TableSkeleton
+              tableClassName="ops-table pops-table"
+              headers={['المزوّد', 'حالة الاتصال والسرعة', 'التشغيل', 'الأولوية والبديل', 'الحجوزات', 'الإجراءات']}
+              rows={5}
+              label="جاري تحميل مزوّدي الطيران وحالة الربط من الخادم..."
+            />
           ) : filteredRows.length > 0 ? (
             <table className="ops-table pops-table">
               <thead>

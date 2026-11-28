@@ -3,6 +3,7 @@ import { contentStorage } from '../../services/storage/contentStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { contentModel as M } from '../../services/models';
 import { Icon } from '../../components/ui/Icon';
+import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import ContentEditorDrawer from './ContentEditorDrawer';
 import { isAuthenticated } from '../../services/api/authApi';
@@ -627,10 +628,7 @@ export default function ContentPage() {
 
                 <div className="cms-list">
                   {loading ? (
-                    <div className="cms-empty">
-                      <Icon name="layers" />
-                      <strong>جاري تحميل المحتوى من الخادم...</strong>
-                    </div>
+                    <ListRowsSkeleton count={5} rowHeight={72} />
                   ) : rows.length ? (
                     rows.map(record => {
                       const payload = working(record);

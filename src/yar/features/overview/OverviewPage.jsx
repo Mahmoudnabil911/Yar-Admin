@@ -2,6 +2,7 @@ import { uiLocale } from '../../i18n/prefs';
 import OverviewWidget from '../../inbox/OverviewWidget';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { Skeleton, TableSkeleton } from '../../components/ui/Skeleton';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsModel as M } from '../../services/models';
 import { can } from '../../auth/access';
@@ -29,6 +30,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
 
   // Subscribe to storage updates
   const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(true);
   const [providers, setProviders] = useState(() => catalogStorage.getRecords('providers'));
 
   useEffect(() => {
@@ -41,6 +43,9 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
         })
         .catch(() => {
           if (active) setBookings([]);
+        })
+        .finally(() => {
+          if (active) setBookingsLoading(false);
         });
     load();
     const handleLoaded = (event) => {
@@ -474,7 +479,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
             </span>
           </div>
           <div className="metric-value" id="metric-bookings">
-            {metrics.totalCount}
+            {bookingsLoading && bookings.length === 0 ? <Skeleton width={52} height={26} /> : metrics.totalCount}
           </div>
           <div className="metric-foot">
             <span className="tiny-dot green"></span>
@@ -723,7 +728,14 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           )}
 
           <div className="table-scroll">
-            {pageRows.length > 0 ? (
+            {bookingsLoading && bookings.length === 0 ? (
+              <TableSkeleton
+                tableClassName=""
+                headers={['الحجز / العميل', 'الخدمة والوجهة', 'المبلغ', 'الدفع', 'الحالة', '']}
+                rows={6}
+                label="جاري تحميل أحدث الحجوزات..."
+              />
+            ) : pageRows.length > 0 ? (
               <table>
                 <thead>
                   <tr>

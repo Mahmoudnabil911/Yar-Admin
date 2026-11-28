@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { DetailSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import { can } from '../../auth/access';
 import { bookingsApi } from '../../services/api/bookingsApi';
@@ -78,7 +79,7 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
       .then(ok => { if (ok) { setRefundAmount(''); setRefundReason(''); } });
   };
 
-  if (loading && !booking) return <div className="ops-note" role="status">جاري تحميل بيانات الحجز والمدفوعات...</div>;
+  if (loading && !booking) return <DetailSkeleton sections={3} label="جاري تحميل بيانات الحجز والمدفوعات..." />;
   if (!booking) return <div className="ops-form-error" role="alert">{errorMsg || 'تعذر العثور على الحجز في الخادم.'}</div>;
 
   const total = Number(booking.total_iqd) || 0;

@@ -3,6 +3,7 @@ import { pricingStorage } from '../../services/storage/pricingStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { pricingEngine as E } from '../../services/models';
 import { Icon } from '../../components/ui/Icon';
+import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 import Drawer from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import PricingSimulator from './PricingSimulator';
@@ -399,10 +400,7 @@ export default function PricingPage() {
 
             <div className="pr-rule-list">
               {loading ? (
-                <div className="pr-empty">
-                  <Icon name={tab === 'markup' ? 'wallet' : 'tag'} />
-                  <strong>جاري تحميل القواعد من الخادم...</strong>
-                </div>
+                <ListRowsSkeleton count={5} rowHeight={76} />
               ) : filteredRules.length ? (
                 filteredRules.map(r => {
                   const hasError = E.validate(r, rules, providers);

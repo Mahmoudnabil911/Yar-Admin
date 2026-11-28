@@ -6,6 +6,7 @@ import { usePrefs } from '../i18n/prefs';
 import { currentAccount, assignmentUsers } from '../accounts/repository';
 import { assertCan } from '../auth/access';
 import { inboxApi } from '../services/api/inboxApi';
+import { ListRowsSkeleton } from '../components/ui/Skeleton';
 import { filterInquiries, INQUIRY_STATUSES, INQUIRY_CATEGORIES, eligibleAssignee } from './service';
 import './inbox.css';
 
@@ -293,9 +294,7 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
 
           <div className="inbox-list">
             {loading ? (
-              <p role="status" style={{ padding: 24, textAlign: 'center' }}>
-                {t('جاري تحميل الرسائل من الخادم…', 'Loading inquiries from server…')}
-              </p>
+              <ListRowsSkeleton count={6} rowHeight={68} />
             ) : list.length === 0 ? (
               <div className="inbox-empty">
                 <Mail size={42} />
