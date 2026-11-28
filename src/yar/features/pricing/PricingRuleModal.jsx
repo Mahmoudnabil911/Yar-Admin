@@ -350,12 +350,11 @@ export default function PricingRuleModal({
           {isAuthenticated() && (
             <label className="pr-field" htmlFor="pr-rule-priority">
               <span>الأولوية</span>
-              <input
+              <NumberInput
                 id="pr-rule-priority"
-                type="number"
+                allowDecimals={false}
                 min="1"
                 max="1000"
-                step="1"
                 value={formData.priority}
                 onChange={(e) =>
                   setFormData({ ...formData, priority: Number(e.target.value) || 10 })

@@ -5,6 +5,7 @@ import {
 } from '../../integrations/partocrs';
 import { isAuthenticated } from '../../services/api/authApi';
 import { flightsApi } from '../../services/api/flightsApi';
+import { NumberInput } from '../../components/ui/NumberInput';
 
 const STATUS_AR = {
   [AirQueueStatus.Booked]: 'محجوز (غير صادر)', [AirQueueStatus.Pending]: 'معلّق', [AirQueueStatus.Waitlist]: 'قائمة انتظار',
@@ -184,7 +185,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
         </label>
         <label className="ops-field">
           <span>البالغون</span>
-          <input type="number" min="1" max="9" value={adults} onChange={e => setAdults(e.target.value)} />
+          <NumberInput allowDecimals={false} min="1" max="9" value={adults} onChange={e => setAdults(e.target.value)} />
         </label>
         {activeLegs.map((l, i) => (
           <div className="wide parto-leg" key={i}>

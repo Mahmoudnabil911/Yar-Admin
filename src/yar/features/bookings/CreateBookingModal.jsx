@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useToast } from '../../components/ui/Toast';
 import { Drawer } from '../../components/ui/Drawer';
+import { NumberInput } from '../../components/ui/NumberInput';
 import { bookingsApi } from '../../services/api/bookingsApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 
@@ -393,8 +394,8 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
           {/* Counts */}
           <label className="ops-field">
             <span>{serviceType === 'hotel' ? 'عدد الغرف' : 'الكمية'}<span className="required-mark">*</span></span>
-            <input
-              type="number"
+            <NumberInput
+              allowDecimals={false}
               min="1"
               max="20"
               value={quantity}
@@ -405,8 +406,8 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
 
           <label className="ops-field">
             <span>عدد البالغين<span className="required-mark">*</span></span>
-            <input
-              type="number"
+            <NumberInput
+              allowDecimals={false}
               min="1"
               max="50"
               value={adults}
@@ -417,8 +418,8 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
 
           <label className="ops-field wide">
             <span>عدد الأطفال</span>
-            <input
-              type="number"
+            <NumberInput
+              allowDecimals={false}
               min="0"
               max="20"
               value={children}

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogTypes } from '../../services/models';
 import {
   catalogStorage,
@@ -223,22 +224,33 @@ export function CatalogEditor({
           {field.label}
           {field.required && <span className="required-mark">*</span>}
         </label>
-        <input
-          id={id}
-          type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
-          value={value ?? ''}
-          placeholder={field.placeholder || ''}
-          min={field.min}
-          max={field.max}
-          step={field.step}
-          onChange={e => {
-            const v = field.type === 'number'
-              ? (e.target.value === '' ? null : Number(e.target.value))
-              : e.target.value;
-            onChange(v);
-          }}
-          required={field.required}
-        />
+        {field.type === 'number' ? (
+          <NumberInput
+            id={id}
+            value={value ?? ''}
+            placeholder={field.placeholder || ''}
+            min={field.min}
+            max={field.max}
+            allowDecimals={!field.step || Number(field.step) < 1}
+            onChange={e => {
+              const v = e.target.value === '' ? null : Number(e.target.value);
+              onChange(v);
+            }}
+            required={field.required}
+          />
+        ) : (
+          <input
+            id={id}
+            type={field.type === 'date' ? 'date' : 'text'}
+            value={value ?? ''}
+            placeholder={field.placeholder || ''}
+            min={field.min}
+            max={field.max}
+            step={field.step}
+            onChange={e => onChange(e.target.value)}
+            required={field.required}
+          />
+        )}
         {field.help && <small className="field-hint">{field.help}</small>}
       </div>
     );

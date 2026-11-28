@@ -6,6 +6,7 @@ import { fxApi } from '../../services/api/fxApi';
 import { can } from '../../auth/access';
 import { useWords } from '../../accounts/AccountUI';
 import { Drawer } from '../../components/ui/Drawer';
+import { NumberInput } from '../../components/ui/NumberInput';
 import { usePrefs } from '../../i18n/prefs';
 import { tr } from '../../i18n/translator';
 import './fx.css';
@@ -84,7 +85,7 @@ export function FxRateForm({ onSaved }) {
           {error && <div className="ops-form-error wide" role="alert">{error}</div>}
           <label className="ops-field wide">
             <span>{t('سعر اليوم: كم دينار مقابل 1 دولار', 'Today’s rate: IQD for 1 USD')}</span>
-            <input inputMode="numeric" dir="ltr" value={value} onChange={e => setValue(e.target.value)} placeholder="1310" required aria-label={t('سعر التحويل', 'Exchange rate')} />
+            <NumberInput allowDecimals={false} dir="ltr" value={value} onChange={e => setValue(e.target.value)} placeholder="1,310" required aria-label={t('سعر التحويل', 'Exchange rate')} />
           </label>
           <label className="ops-field wide">
             <span>{t('ملاحظة (اختياري)', 'Note (optional)')}</span>

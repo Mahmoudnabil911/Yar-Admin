@@ -122,14 +122,6 @@ export const NumberInput = React.forwardRef(function NumberInput(
         clean = clean.replace(/[^\d.-]/g, '');
       }
 
-      // Check min/max if specified
-      if (max != null && clean !== '' && !clean.endsWith('.')) {
-        const num = Number(clean);
-        if (!isNaN(num) && num > max) {
-          clean = String(max);
-        }
-      }
-
       const formatted = formatNumberWithCommas(clean, allowDecimals);
 
       if (onChange) {

@@ -2,6 +2,7 @@ import PartoFlightPanel from './PartoFlightPanel';
 import { uiLocale } from '../../i18n/prefs';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { NumberInput } from '../../components/ui/NumberInput';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsStorage } from '../../services/storage/operationsStorage';
@@ -626,11 +627,10 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
             <div className="ops-form-grid" style={{ marginBottom: 16 }}>
               <label className="ops-field">
                 <span>أولوية الاختيار<span className="required-mark">*</span></span>
-                <input
-                  type="number"
+                <NumberInput
+                  allowDecimals={false}
                   min="1"
                   max="100"
-                  step="1"
                   value={cfgPriority}
                   onChange={(e) => setCfgPriority(e.target.value)}
                   required

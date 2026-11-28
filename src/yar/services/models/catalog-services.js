@@ -197,8 +197,8 @@
         key: 'cityPrices', label: 'الأسعار حسب المدينة', type: 'repeat', minItems: 1, maxItems: 20, addLabel: 'إضافة سعر مدينة',
         fields: [
           { key: 'city', label: 'المدينة', type: 'text', required: true, placeholder: 'مثال: بغداد أو مشهد أو طهران' },
-          { key: 'oneWayUSD', label: 'سعر الاستقبال بالدولار', type: 'number', required: true, min: 1, max: 10000, step: 1 },
-          { key: 'roundTripUSD', label: 'سعر الاستقبال والتوديع بالدولار', type: 'number', required: true, min: 1, max: 20000, step: 1 },
+          { key: 'oneWayUSD', label: 'سعر الاستقبال بالدولار', type: 'number', required: true, min: 1, max: 1000000, step: 1 },
+          { key: 'roundTripUSD', label: 'سعر الاستقبال والتوديع بالدولار', type: 'number', required: true, min: 1, max: 1000000, step: 1 },
         ],
       },
     ],
@@ -260,8 +260,8 @@
         seen.add(cityName);
         const oneWay = Number(price.oneWayUSD);
         const roundTrip = Number(price.roundTripUSD);
-        if (!Number.isFinite(oneWay) || oneWay < 1 || oneWay > 10000) return `سعر الاستقبال في ${price.city} يجب أن يكون بين 1 و10,000 دولار.`;
-        if (!Number.isFinite(roundTrip) || roundTrip < 1 || roundTrip > 20000) return `سعر الاستقبال والتوديع في ${price.city} يجب أن يكون بين 1 و20,000 دولار.`;
+        if (!Number.isFinite(oneWay) || oneWay < 1 || oneWay > 1000000) return `سعر الاستقبال في ${price.city} يجب أن يكون بين 1 و1,000,000 دولار.`;
+        if (!Number.isFinite(roundTrip) || roundTrip < 1 || roundTrip > 1000000) return `سعر الاستقبال والتوديع في ${price.city} يجب أن يكون بين 1 و1,000,000 دولار.`;
         if (roundTrip < oneWay) return `سعر الاستقبال والتوديع في ${price.city} يجب ألا يقل عن سعر الاستقبال.`;
       }
       return '';

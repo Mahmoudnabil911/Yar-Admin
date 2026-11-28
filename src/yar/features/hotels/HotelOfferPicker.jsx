@@ -4,6 +4,7 @@ import { catalogStorage } from '../../services/storage/catalogStorage';
 import * as C from '../../services/hotelCatalog';
 import { activeRatePlans, quoteStay, availabilityFor, offerSnapshot, supplierTotal } from '../../services/hotelPricing';
 import { useHotelWords, money } from './hotelUi';
+import { NumberInput } from '../../components/ui/NumberInput';
 import { bedSummary } from './HotelDetailView';
 import './hotel-editor.css';
 
@@ -44,11 +45,11 @@ export default function HotelOfferPicker({ onApply }) {
             <select value={s.roomId} disabled={!hotel} onChange={e => set({ roomId: e.target.value, planId: '' })}><option value="">{t('اختر الغرفة', 'Choose room')}</option>{(hotel?.rooms || []).map(r => <option key={r.id} value={r.id}>{lang === 'en' && r.nameEn ? r.nameEn : r.name}{r.viewType ? ` · ${L(find(C.VIEW_TYPES, r.viewType))}` : ''}</option>)}</select></label>
           <label className="ops-field"><span>{t('نظام الوجبات وخطة السعر', 'Meal Plan & Rate')}</span>
             <select value={s.planId} disabled={!room} onChange={e => set({ planId: e.target.value })}><option value="">{t('اختر الخطة', 'Choose plan')}</option>{plans.map(p => <option key={p.id} value={p.id}>{p.mealPlan} · {L(find(C.MEAL_PLANS, p.mealPlan))} · {L(find(C.RATE_TYPES, p.rateType || 'standard'))} · {money(p.nightlyPrice, p.currency, lang)}</option>)}</select></label>
-          <label className="ops-field"><span>{t('عدد الغرف', 'Rooms')}</span><input type="number" min="1" max="20" value={s.rooms} onChange={e => set({ rooms: e.target.value })} /></label>
+          <label className="ops-field"><span>{t('عدد الغرف', 'Rooms')}</span><NumberInput allowDecimals={false} min="1" max="20" value={s.rooms} onChange={e => set({ rooms: e.target.value })} /></label>
           <label className="ops-field"><span>{t('الوصول', 'Check-in')}</span><input type="date" value={s.checkIn} onChange={e => set({ checkIn: e.target.value })} /></label>
           <label className="ops-field"><span>{t('المغادرة', 'Check-out')}</span><input type="date" value={s.checkOut} onChange={e => set({ checkOut: e.target.value })} /></label>
-          <label className="ops-field"><span>{t('البالغون', 'Adults')}</span><input type="number" min="1" max="50" value={s.adults} onChange={e => set({ adults: e.target.value })} /></label>
-          <label className="ops-field"><span>{t('الأطفال', 'Children')}</span><input type="number" min="0" max="20" value={s.children} onChange={e => set({ children: e.target.value })} /></label>
+          <label className="ops-field"><span>{t('البالغون', 'Adults')}</span><NumberInput allowDecimals={false} min="1" max="50" value={s.adults} onChange={e => set({ adults: e.target.value })} /></label>
+          <label className="ops-field"><span>{t('الأطفال', 'Children')}</span><NumberInput allowDecimals={false} min="0" max="20" value={s.children} onChange={e => set({ children: e.target.value })} /></label>
           {Number(s.children) > 0 && <label className="ops-field"><span>{t('أعمار الأطفال', 'Child Ages')}</span><input value={s.childAges} onChange={e => set({ childAges: e.target.value })} placeholder="4, 9" /></label>}
           <label className="ops-field"><span>{t('طلبات إضافية', 'Additional Requests')}</span><input value={s.requests} onChange={e => set({ requests: e.target.value })} /></label>
         </div>

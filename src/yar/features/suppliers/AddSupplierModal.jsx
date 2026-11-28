@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { suppliersApi } from '../../services/api/suppliersApi';
 import { useToast } from '../../components/ui/Toast';
+import { NumberInput } from '../../components/ui/NumberInput';
 
 export function AddSupplierModal({ onClose, onCreated }) {
   const toast = useToast();
@@ -158,8 +159,8 @@ export function AddSupplierModal({ onClose, onCreated }) {
 
         <label className="ops-field">
           <span>الأولوية<span className="required-mark">*</span></span>
-          <input
-            type="number"
+          <NumberInput
+            allowDecimals={false}
             min="1"
             max="10"
             value={priority}
