@@ -107,7 +107,7 @@ export function ManagePackageOptionsModal({
     >
       <div style={{ padding: '4px 0' }}>
         <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
-          فئات الأسعار والإقامة التابعة لهذه الباقة السياحية على سيرفر Odoo (API 081 / 082 / 083).
+          فئات الأسعار والإقامة التابعة لهذه الباقة السياحية على الخادم.
         </p>
 
         {errorMsg && (
@@ -137,7 +137,7 @@ export function ManagePackageOptionsModal({
                 style={{ fontSize: 12, padding: '4px 12px', minHeight: 30 }}
                 onClick={() => setIsAddingOption(true)}
               >
-                + إضافة فئة / خيار جديد (API 082)
+                + إضافة فئة / خيار جديد
               </button>
             )}
           </div>
@@ -291,7 +291,7 @@ export function ManagePackageOptionsModal({
                   className="button primary"
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? 'جاري الحفظ...' : 'حفظ الفئة (API 082)'}
+                  {isSubmitting ? 'جاري الحفظ...' : 'حفظ الفئة'}
                 </button>
               </div>
             </div>

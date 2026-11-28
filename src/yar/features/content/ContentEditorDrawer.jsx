@@ -488,7 +488,7 @@ export default function ContentEditorDrawer({
 
                 {hasAuth && (
                   <label className="cms-field" htmlFor="cms-upload-file">
-                    <span>رفع صورة جديدة (API 105)</span>
+                    <span>رفع صورة جديدة</span>
                     <input
                       id="cms-upload-file"
                       type="file"
@@ -688,7 +688,7 @@ export default function ContentEditorDrawer({
 
         <p className="cms-form-note">
           {hasAuth
-            ? 'حفظ المسودة والنشر يُنفذان مباشرة على الخادم (APIs 096 / 101 / 103).'
+            ? 'حفظ المسودة والنشر يُنفذان مباشرة على الخادم.'
             : 'النشر محلي داخل هذه المعاينة. لا يُرسل إشعارًا أو يغيّر محتوى تطبيق المسافرين الفعلي.'}
         </p>
       </form>

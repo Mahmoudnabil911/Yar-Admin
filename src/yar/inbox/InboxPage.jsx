@@ -176,7 +176,10 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
           <span className="eyebrow">YAR / {t('خدمة العملاء', 'Customer Service')}</span>
           <h1>
             <Mail />
-            {t('رسائل العملاء', 'Customer Inbox')}
+            {t('رسائل العملاء', 'Customer Inbox')}{' '}
+            <span style={{ fontSize: '0.62em', fontWeight: 500, color: 'var(--muted)' }}>
+              ({rows.length})
+            </span>
           </h1>
         </div>
         <Button variant="outline" size="icon" aria-label={t('تحديث', 'Refresh')} onClick={load} disabled={loading}>
@@ -192,7 +195,7 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
 
       <div className="inbox-demo-label">
         <Mail size={15} />
-        <span>{t('• بيانات حية ومباشرة من الخادم (API 120 / 122 / 123)', '• Live server data (API 120 / 122 / 123)')}</span>
+        <span>{t('• بيانات حية ومباشرة من الخادم', '• Live server data')}</span>
       </div>
 
       <div className={`inbox-workspace ${detail ? 'has-detail' : ''}`}>
@@ -485,7 +488,7 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
             </label>
 
             {/* API 122: Internal Notes & Replies */}
-            <h3>{t('ملاحظات داخلية وردود الدعم (API 122)', 'Internal Notes & Replies (API 122)')}</h3>
+            <h3>{t('ملاحظات داخلية وردود الدعم', 'Internal Notes & Replies')}</h3>
             {Array.isArray(detail.notes) && detail.notes.length > 0 ? (
               detail.notes.map((n) => (
                 <article key={n.id || Math.random()}>

@@ -334,7 +334,7 @@ export default function PricingSimulator({ rules, providers }) {
               <small>
                 {hasAuth
                   ? serverPreview
-                    ? 'محسوبة وفق قواعد الخادم الحية (API 116 / 190)'
+                    ? 'محسوبة وفق قواعد الخادم الحية'
                     : 'محسوبة وفق قواعد الخادم الحية'
                   : 'قيمة توضيحية للمحاكاة المحلية'}
               </small>

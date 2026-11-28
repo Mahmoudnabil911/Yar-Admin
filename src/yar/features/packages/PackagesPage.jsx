@@ -318,7 +318,7 @@ export function PackagesPage({
             className="button secondary"
             onClick={() => fetchLivePackages(true)}
             disabled={isLoading}
-            title="تحديث البيانات من السيرفر (API 078)"
+            title="تحديث البيانات من السيرفر"
           >
             <i>
               <Icon name="refresh" />

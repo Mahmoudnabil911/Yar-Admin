@@ -173,7 +173,10 @@ export default function AudiencePage() {
         <div>
           <div className="eyebrow">الجمهور والتحليل</div>
           <h1 id="audience-title" tabIndex="-1">
-            المستخدمون والزوار
+            المستخدمون والزوار{' '}
+            <span style={{ fontSize: '0.62em', fontWeight: 500, color: 'var(--muted)' }}>
+              ({appCustomers.length})
+            </span>
           </h1>
           <p>إدارة مستخدمي لوحة التحكم وعملاء التطبيق ومتابعة تقارير النشاط والاهتمامات.</p>
         </div>

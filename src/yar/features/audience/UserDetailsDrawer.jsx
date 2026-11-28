@@ -52,7 +52,7 @@ export default function UserDetailsDrawer({ user, onClose, onToggleActive }) {
       </section>
       <p className="aud-detail-note">تفاصيل الحساب المتاحة مقتصرة على الحقول التي يعيدها الخادم.</p>
       <div className="aud-status-action">
-        <p>تغيير الحالة يُحفظ في الخادم ويؤدي إلى إبطال جلسات المستخدم وفق API 094.</p>
+        <p>تغيير الحالة يُحفظ في الخادم ويؤدي إلى إبطال جلسات المستخدم.</p>
         <button
           className={`button ${user.active ? 'secondary' : 'primary'}`}
           type="button"

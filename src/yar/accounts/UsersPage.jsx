@@ -568,8 +568,8 @@ export default function UsersPage() {
                     {hasAuth && (
                       <small style={{ color: 'var(--muted)' }}>
                         {t(
-                          'مطلوب 12 حرفاً على الأقل تتضمن أحرفاً وأرقاماً (API 093).',
-                          'At least 12 characters with letters and digits (API 093).'
+                          'مطلوب 12 حرفاً على الأقل تتضمن أحرفاً وأرقاماً.',
+                          'At least 12 characters with letters and digits.'
                         )}
                       </small>
                     )}

@@ -37,6 +37,9 @@ export function Sidebar({
   currentPage,
   onNavigate,
   awaitingCount = 0,
+  bookingsCount = 0,
+  audienceCount = 0,
+  inboxCount = 0,
   isOpen,
   onClose,
   onSignOut,
@@ -70,12 +73,21 @@ export function Sidebar({
                   {item.key === 'inbox' ? <Mail size={20} /> : <Icon name={item.icon} />}
                 </i>
                 {item.label}
-                {isActive && <span className="active-dot"></span>}
-                {item.badgeKey === 'awaiting' && awaitingCount > 0 && (
-                  <span className="nav-count" id="awaiting-nav">
-                    {awaitingCount}
-                  </span>
-                )}
+                {(() => {
+                  const navCount =
+                    item.key === 'bookings' ? bookingsCount
+                    : item.key === 'audience' ? audienceCount
+                    : item.key === 'inbox' ? inboxCount
+                    : (item.badgeKey === 'awaiting' ? awaitingCount : 0);
+                  if (navCount > 0) {
+                    return (
+                      <span className="nav-count" id={`${item.key}-nav-count`}>
+                        {navCount}
+                      </span>
+                    );
+                  }
+                  return isActive ? <span className="active-dot"></span> : null;
+                })()}
               </button>
             );
           })}

@@ -214,7 +214,12 @@ export function BookingsPage({
       <div className="page-heading ops-heading">
         <div>
           <div className="eyebrow">عمليات الحجوزات والطلبات</div>
-          <h1 id="operations-title" tabIndex={-1}>الحجوزات والطلبات</h1>
+          <h1 id="operations-title" tabIndex={-1}>
+            الحجوزات والطلبات{' '}
+            <span style={{ fontSize: '0.62em', fontWeight: 500, color: 'var(--muted)' }}>
+              ({activeBookings.length})
+            </span>
+          </h1>
           <p>تابع الطلب من الاستفسار حتى التأكيد، مع تفاصيل الخدمة والمسؤول وسجل المتابعة.</p>
         </div>
         <div className="heading-actions">

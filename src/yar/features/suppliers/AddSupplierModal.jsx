@@ -64,7 +64,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
   return (
     <div className="ops-supplier-create-modal">
       <p className="ops-note" style={{ marginBottom: 16 }}>
-        إنشاء حساب مورّد جديد على الخادم (API 068).
+        إنشاء حساب مورّد جديد على الخادم.
       </p>
 
       {errorMsg && (

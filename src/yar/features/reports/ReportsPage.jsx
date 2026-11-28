@@ -177,7 +177,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
     <div className="ops-page">
       <div className="page-heading ops-heading">
         <div>
-          <div className="eyebrow">عمليات YAR · API 113 & API 046</div>
+          <div className="eyebrow">عمليات YAR</div>
           <h1 id="operations-title" tabIndex={-1}>
             التقارير
           </h1>
@@ -237,7 +237,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
         >
           <div className="panel" style={{ padding: 18 }}>
             <h3 style={{ fontSize: 13, margin: '0 0 12px', color: 'var(--c-1c3d2b)' }}>
-              توزيع الخدمات المجمّع (API 113)
+              توزيع الخدمات المجمّع
             </h3>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               {Object.entries(serverReport.by_service || {}).map(([srv, count]) => (
@@ -261,7 +261,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
 
           <div className="panel" style={{ padding: 18 }}>
             <h3 style={{ fontSize: 13, margin: '0 0 12px', color: 'var(--c-1c3d2b)' }}>
-              توزيع حالات الحجوزات (API 113)
+              توزيع حالات الحجوزات
             </h3>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               {Object.entries(serverReport.by_state || {}).map(([st, count]) => (

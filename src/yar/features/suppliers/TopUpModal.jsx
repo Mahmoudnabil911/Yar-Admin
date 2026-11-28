@@ -46,7 +46,7 @@ export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', pr
   return (
     <div className="ops-deposit-modal">
       <p className="ops-note" style={{ marginBottom: 16 }}>
-        إضافة رصيد بالدولار لحساب المورّد في سجلات النظام (API 064).
+        إضافة رصيد بالدولار لحساب المورّد في سجلات النظام.
       </p>
 
       {errorMsg && (

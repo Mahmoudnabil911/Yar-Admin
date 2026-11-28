@@ -32,7 +32,7 @@
     ],
     fields: [
       { key: 'name', label: 'اسم الجولة', type: 'text', required: true, placeholder: 'مثال: اكتشف مدينة مشهد' },
-      { key: 'city', label: 'المدينة', type: 'select', required: true, options: cities.map(city => ({ value: city, label: city })) },
+      { key: 'city', label: 'المدينة', type: 'text', required: true, placeholder: 'مثال: بغداد أو مشهد أو طهران' },
       { key: 'duration', label: 'المدة بالساعات', type: 'number', required: true, min: 0.5, max: 72, step: 0.5 },
       { key: 'itinerary', label: 'المسار والمعالم', type: 'textarea', required: true, placeholder: 'المعالم والتوقفات بالترتيب' },
       { key: 'inclusions', label: 'ما يشمله السعر', type: 'textarea', placeholder: 'النقل والخدمات المشمولة' },
@@ -52,7 +52,7 @@
     seed,
     validate(record, allCatalogs = {}) {
       if (!text(record.name)) return 'اكتب اسم الجولة السياحية.';
-      if (!cities.includes(record.city)) return 'اختر مدينة صالحة للجولة.';
+      if (!text(record.city)) return 'اكتب اسم المدينة للجولة.';
       const duration = Number(record.duration), capacity = Number(record.capacity), price = Number(record.priceUSD);
       if (!Number.isFinite(duration) || duration < 0.5 || duration > 72 || duration * 2 !== Math.round(duration * 2)) return 'مدة الجولة يجب أن تكون من نصف ساعة إلى 72 ساعة، بزيادات نصف ساعة.';
       if (!Number.isInteger(capacity) || capacity < 1 || capacity > 50) return 'سعة المجموعة يجب أن تكون رقمًا صحيحًا من 1 إلى 50 شخصًا.';

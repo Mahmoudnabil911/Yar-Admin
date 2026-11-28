@@ -275,7 +275,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
         <Drawer
           open={showAddModal}
           onClose={() => setShowAddModal(false)}
-          eyebrow="إدارة المورّدين (API 068)"
+          eyebrow="إدارة المورّدين"
           title="إضافة مزوّد خدمة جديد"
         >
           <AddSupplierModal

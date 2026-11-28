@@ -194,9 +194,9 @@
         },
       },
       {
-        key: 'cityPrices', label: 'الأسعار حسب المدينة', type: 'repeat', minItems: 1, maxItems: 5, addLabel: 'إضافة سعر مدينة',
+        key: 'cityPrices', label: 'الأسعار حسب المدينة', type: 'repeat', minItems: 1, maxItems: 20, addLabel: 'إضافة سعر مدينة',
         fields: [
-          { key: 'city', label: 'المدينة', type: 'select', required: true, options: cityOptions },
+          { key: 'city', label: 'المدينة', type: 'text', required: true, placeholder: 'مثال: بغداد أو مشهد أو طهران' },
           { key: 'oneWayUSD', label: 'سعر الاستقبال بالدولار', type: 'number', required: true, min: 1, max: 10000, step: 1 },
           { key: 'roundTripUSD', label: 'سعر الاستقبال والتوديع بالدولار', type: 'number', required: true, min: 1, max: 20000, step: 1 },
         ],
@@ -251,12 +251,13 @@
       if (record.status === 'published' && provider.status !== 'published') return 'لنشر السيارة، اختر مزوّد نقل منشورًا.';
       const prices = Array.isArray(record.cityPrices) ? record.cityPrices : [];
       if (!prices.length) return 'أضف سعرًا لمدينة واحدة على الأقل.';
-      if (prices.length > cities.length) return 'يمكن إضافة خمس مدن كحد أقصى.';
+      if (prices.length > 20) return 'يمكن إضافة 20 مدينة كحد أقصى.';
       const seen = new Set();
       for (const price of prices) {
-        if (!cities.includes(price.city)) return 'اختر مدينة صالحة لكل صف أسعار.';
-        if (seen.has(price.city)) return 'أضف سعرًا واحدًا فقط لكل مدينة.';
-        seen.add(price.city);
+        const cityName = text(price.city);
+        if (!cityName) return 'أدخل اسم المدينة لكل صف أسعار.';
+        if (seen.has(cityName)) return 'أضف سعرًا واحدًا فقط لكل مدينة.';
+        seen.add(cityName);
         const oneWay = Number(price.oneWayUSD);
         const roundTrip = Number(price.roundTripUSD);
         if (!Number.isFinite(oneWay) || oneWay < 1 || oneWay > 10000) return `سعر الاستقبال في ${price.city} يجب أن يكون بين 1 و10,000 دولار.`;

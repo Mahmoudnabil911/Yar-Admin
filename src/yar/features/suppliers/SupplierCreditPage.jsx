@@ -20,7 +20,12 @@ const labels = {
   refund: 'إرجاع إلى الرصيد',
 };
 
-export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = '', onSearchChange }) {
+export function SupplierCreditPage({
+  onNavigate,
+  onOpenBooking,
+  searchQuery = '',
+  onSearchChange,
+}) {
   const toast = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -111,7 +116,7 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
 
   // ONLY real suppliers from API (no mock catalog providers)
   const availableProviders = useMemo(() => {
-    return liveSuppliers.map(s => ({
+    return liveSuppliers.map((s) => ({
       id: String(s.id),
       name: s.name || `مورّد #${s.id}`,
     }));
@@ -121,7 +126,7 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
   const accounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    const list = liveSuppliers.map(s => {
+    const list = liveSuppliers.map((s) => {
       const id = String(s.id);
       const name = s.name || `مورّد #${id}`;
       const cur = s.currency || 'USD';
@@ -138,16 +143,17 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
       };
     });
 
-    return list.filter(a => {
+    return list.filter((a) => {
       if (providerFilter !== 'all' && a.providerId !== providerFilter) return false;
       if (currencyFilter !== 'all' && a.currency !== currencyFilter) return false;
-      if (q && !a.name.toLowerCase().includes(q) && !a.providerId.toLowerCase().includes(q)) return false;
+      if (q && !a.name.toLowerCase().includes(q) && !a.providerId.toLowerCase().includes(q))
+        return false;
       return true;
     });
   }, [liveSuppliers, providerFilter, currencyFilter, searchQuery]);
 
   const handleOpenAccount = (pId, cur = 'USD', name = '', balance = 0) => {
-    const s = liveSuppliers.find(x => String(x.id) === String(pId));
+    const s = liveSuppliers.find((x) => String(x.id) === String(pId));
     const resolvedName = name || s?.name || `مورّد #${pId}`;
     const resolvedBal = balance || Number(s?.balance_usd ?? s?.balance ?? 0);
     setAccountDrawer({
@@ -167,13 +173,15 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
 
     // Sort chronologically (oldest to newest) to calculate running balance accurately
     const sorted = [...drawerItems].sort((a, b) => {
-      const timeA = new Date(a.at || a.created_at || a.created_at_utc || 0).getTime() || (Number(a.id) || 0);
-      const timeB = new Date(b.at || b.created_at || b.created_at_utc || 0).getTime() || (Number(b.id) || 0);
+      const timeA =
+        new Date(a.at || a.created_at || a.created_at_utc || 0).getTime() || Number(a.id) || 0;
+      const timeB =
+        new Date(b.at || b.created_at || b.created_at_utc || 0).getTime() || Number(b.id) || 0;
       return timeA - timeB;
     });
 
     let running = 0;
-    const computed = sorted.map(item => {
+    const computed = sorted.map((item) => {
       const isIssue = item.type === 'issue' || item.type === 'debit';
       const amount = Number(item.amount_usd ?? item.amount ?? 0);
       if (isIssue) {
@@ -207,7 +215,7 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
     try {
       const rows = [
         ['المورّد', 'العملة', 'الرصيد المتاح', 'شحن الرصيد', 'خصومات الإصدار', 'الإرجاع', 'الحالة'],
-        ...accounts.map(a => [
+        ...accounts.map((a) => [
           a.name,
           a.currency,
           a.balance,
@@ -217,7 +225,9 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
           a.low ? 'منخفض' : 'طبيعي',
         ]),
       ];
-      const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const csv = rows
+        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -238,7 +248,9 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
       <div className="page-heading ops-heading">
         <div>
           <div className="eyebrow">حسابات المورّدين</div>
-          <h1 id="credit-title" tabIndex={-1}>أرصدة المورّدين</h1>
+          <h1 id="credit-title" tabIndex={-1}>
+            أرصدة المورّدين
+          </h1>
           <p>اشحن رصيد المورّد مسبقًا، وتابع خصم تكلفة الخدمة عند كل إصدار.</p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -249,7 +261,9 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
             title="تحديث البيانات من الخادم"
             disabled={loading}
           >
-            <i data-icon="refresh"><Icon name="refresh" /></i>
+            <i data-icon="refresh">
+              <Icon name="refresh" />
+            </i>
             تحديث
           </button>
           {canTopUp && (
@@ -258,7 +272,9 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
               className="button secondary"
               onClick={() => setShowAddSupplier(true)}
             >
-              <i data-icon="plus"><Icon name="plus" /></i>
+              <i data-icon="plus">
+                <Icon name="plus" />
+              </i>
               إضافة مورّد
             </button>
           )}
@@ -269,93 +285,134 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
               data-credit-add
               onClick={() => handleOpenTopUp()}
             >
-              <i data-icon="plus"><Icon name="plus" /></i>
+              <i data-icon="plus">
+                <Icon name="plus" />
+              </i>
               شحن رصيد
             </button>
           ) : (
-            <span className="perm-chip" role="note">عرض فقط · شحن الرصيد وتعديله متاحان لمدير النظام.</span>
+            <span className="perm-chip" role="note">
+              عرض فقط · شحن الرصيد وتعديله متاحان لمدير النظام.
+            </span>
           )}
         </div>
       </div>
 
       {/* Live Badge */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <span className="ops-badge live" style={{ background: 'var(--c-eaf4e6, #eaf4e6)', color: 'var(--c-2b5a26, #2b5a26)', padding: '4px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600 }}>
-          • بيانات مباشرة من الخادم (API 065 / 066 / 064 / 068)
-        </span>
         <span style={{ fontSize: 12, color: 'var(--muted)' }}>
           أرصدة المورّدين بالدولار منفصلة عن تحصيل العملاء، وتُعرض الحسابات الحقيقية فقط من الخادم.
         </span>
       </div>
 
       {error && (
-        <div className="ops-form-error wide" role="alert" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div
+          className="ops-form-error wide"
+          role="alert"
+          style={{
+            marginBottom: 16,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
           <span>{error}</span>
-          <button type="button" className="button secondary" style={{ minHeight: 28, fontSize: 12, padding: '2px 8px' }} onClick={loadSuppliers}>
+          <button
+            type="button"
+            className="button secondary"
+            style={{ minHeight: 28, fontSize: 12, padding: '2px 8px' }}
+            onClick={loadSuppliers}
+          >
             إعادة المحاولة
           </button>
         </div>
       )}
 
       {/* Currency Balances Grid */}
-      <div className="ops-currency-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, marginBottom: 20 }}>
-        {['USD', 'IQD'].filter(c => currencyFilter === 'all' || currencyFilter === c).map(cur => {
-          const curAccounts = accounts.filter(a => a.currency === cur);
-          const totalBalance = curAccounts.reduce((sum, a) => sum + a.balance, 0);
-          const totalDeposits = curAccounts.reduce((sum, a) => sum + a.deposits, 0);
-          const totalIssued = curAccounts.reduce((sum, a) => sum + a.issued, 0);
-          const totalReturned = curAccounts.reduce((sum, a) => sum + a.returned, 0);
+      <div
+        className="ops-currency-grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+          gap: 20,
+          marginBottom: 20,
+        }}
+      >
+        {['USD', 'IQD']
+          .filter((c) => currencyFilter === 'all' || currencyFilter === c)
+          .map((cur) => {
+            const curAccounts = accounts.filter((a) => a.currency === cur);
+            const totalBalance = curAccounts.reduce((sum, a) => sum + a.balance, 0);
+            const totalDeposits = curAccounts.reduce((sum, a) => sum + a.deposits, 0);
+            const totalIssued = curAccounts.reduce((sum, a) => sum + a.issued, 0);
+            const totalReturned = curAccounts.reduce((sum, a) => sum + a.returned, 0);
 
-          return (
-            <section className="panel ops-currency-card" key={cur} style={{ padding: 20 }}>
-              <h3 style={{ fontSize: 16, marginBottom: 12 }}>
-                {cur === 'USD' ? 'الدولار الأمريكي · USD' : 'الدينار العراقي · IQD'}
-              </h3>
-              <div className="credit-balance" style={{ marginBottom: 16 }}>
-                <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>الرصيد المتاح لدى المورّدين</span>
-                <strong style={{ fontSize: 26, color: 'var(--green)' }}><bdi>{money(totalBalance, cur)}</bdi></strong>
-              </div>
-              <div className="ops-money-lines">
-                <div>
-                  <span>إجمالي الشحن</span>
-                  <strong><bdi>{money(totalDeposits, cur)}</bdi></strong>
+            return (
+              <section className="panel ops-currency-card" key={cur} style={{ padding: 20 }}>
+                <h3 style={{ fontSize: 16, marginBottom: 12 }}>
+                  {cur === 'USD' ? 'الدولار الأمريكي · USD' : 'الدينار العراقي · IQD'}
+                </h3>
+                <div className="credit-balance" style={{ marginBottom: 16 }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>
+                    الرصيد المتاح لدى المورّدين
+                  </span>
+                  <strong style={{ fontSize: 26, color: 'var(--green)' }}>
+                    <bdi>{money(totalBalance, cur)}</bdi>
+                  </strong>
                 </div>
-                <div>
-                  <span>خصومات الإصدار</span>
-                  <strong><bdi>{money(totalIssued, cur)}</bdi></strong>
+                <div className="ops-money-lines">
+                  <div>
+                    <span>إجمالي الشحن</span>
+                    <strong>
+                      <bdi>{money(totalDeposits, cur)}</bdi>
+                    </strong>
+                  </div>
+                  <div>
+                    <span>خصومات الإصدار</span>
+                    <strong>
+                      <bdi>{money(totalIssued, cur)}</bdi>
+                    </strong>
+                  </div>
+                  <div>
+                    <span>الإرجاع إلى الرصيد</span>
+                    <strong>
+                      <bdi>{money(totalReturned, cur)}</bdi>
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span>الإرجاع إلى الرصيد</span>
-                  <strong><bdi>{money(totalReturned, cur)}</bdi></strong>
-                </div>
-              </div>
-            </section>
-          );
-        })}
+              </section>
+            );
+          })}
       </div>
 
       {/* Accounts List Panel */}
       <section className="panel ops-card" style={{ marginBottom: 25 }}>
-        <div className="credit-filters" style={{ display: 'flex', gap: 14, padding: '16px 20px', background: 'var(--c-fafbf7)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
+        <div
+          className="credit-filters"
+          style={{
+            display: 'flex',
+            gap: 14,
+            padding: '16px 20px',
+            background: 'var(--c-fafbf7)',
+            borderBottom: '1px solid var(--border)',
+            flexWrap: 'wrap',
+          }}
+        >
           <label className="ops-field" style={{ minWidth: 200 }}>
             <span>المورّد</span>
-            <select
-              value={providerFilter}
-              onChange={e => setProviderFilter(e.target.value)}
-            >
+            <select value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
               <option value="all">كل المورّدين</option>
-              {availableProviders.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+              {availableProviders.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
               ))}
             </select>
           </label>
 
           <label className="ops-field" style={{ minWidth: 160 }}>
             <span>العملة</span>
-            <select
-              value={currencyFilter}
-              onChange={e => setCurrencyFilter(e.target.value)}
-            >
+            <select value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)}>
               <option value="all">كل العملات · منفصلة</option>
               <option value="USD">USD</option>
               <option value="IQD">IQD</option>
@@ -367,7 +424,14 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
           {loading ? (
             <TableSkeleton
               tableClassName="ops-table credit-accounts"
-              headers={['المورّد', 'الرصيد المتاح', 'شحن الرصيد', 'خصومات الإصدار', 'الإرجاع', 'الإجراء']}
+              headers={[
+                'المورّد',
+                'الرصيد المتاح',
+                'شحن الرصيد',
+                'خصومات الإصدار',
+                'الإرجاع',
+                'الإجراء',
+              ]}
               rows={5}
               label="جاري تحميل أرصدة الموردين من الخادم..."
             />
@@ -385,26 +449,42 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
               </thead>
               <tbody>
                 {accounts.length > 0 ? (
-                  accounts.map(a => (
+                  accounts.map((a) => (
                     <tr key={a.providerId + a.currency}>
                       <td>
                         <strong>{a.name}</strong>
-                        <small style={{ color: 'var(--muted)', display: 'block' }}>{a.currency}</small>
+                        <small style={{ color: 'var(--muted)', display: 'block' }}>
+                          {a.currency}
+                        </small>
                       </td>
                       <td>
-                        <strong><bdi>{money(a.balance, a.currency)}</bdi></strong>
-                        {a.low && <span className="ops-status review" style={{ marginInlineStart: 8 }}>رصيد منخفض</span>}
+                        <strong>
+                          <bdi>{money(a.balance, a.currency)}</bdi>
+                        </strong>
+                        {a.low && (
+                          <span className="ops-status review" style={{ marginInlineStart: 8 }}>
+                            رصيد منخفض
+                          </span>
+                        )}
                       </td>
-                      <td><bdi>{money(a.deposits, a.currency)}</bdi></td>
-                      <td><bdi>{money(a.issued, a.currency)}</bdi></td>
-                      <td><bdi>{money(a.returned, a.currency)}</bdi></td>
+                      <td>
+                        <bdi>{money(a.deposits, a.currency)}</bdi>
+                      </td>
+                      <td>
+                        <bdi>{money(a.issued, a.currency)}</bdi>
+                      </td>
+                      <td>
+                        <bdi>{money(a.returned, a.currency)}</bdi>
+                      </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button
                             type="button"
                             className="button secondary"
                             style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                            onClick={() => handleOpenAccount(a.providerId, a.currency, a.name, a.balance)}
+                            onClick={() =>
+                              handleOpenAccount(a.providerId, a.currency, a.name, a.balance)
+                            }
                           >
                             كشف الحساب
                           </button>
@@ -424,8 +504,13 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', padding: 35, color: 'var(--muted)' }}>
-                      <p style={{ fontWeight: 600, marginBottom: 4 }}>لا توجد حسابات موردين مسجلة حتى الآن.</p>
+                    <td
+                      colSpan={6}
+                      style={{ textAlign: 'center', padding: 35, color: 'var(--muted)' }}
+                    >
+                      <p style={{ fontWeight: 600, marginBottom: 4 }}>
+                        لا توجد حسابات موردين مسجلة حتى الآن.
+                      </p>
                       <small>No supplier accounts found on the server.</small>
                     </td>
                   </tr>
@@ -434,26 +519,37 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
             </table>
           )}
         </div>
-        <p className="ops-note" style={{ padding: '12px 20px', margin: 0, borderTop: '1px solid var(--border)' }}>
-          تنبيه الرصيد: الرصيد المنخفض أقل من 100$ أو 100,000 د.ع. يُخصم رصيد المورّد تلقائيًا عند تأكيد الحجز وإصدار التذكرة.
+        <p
+          className="ops-note"
+          style={{ padding: '12px 20px', margin: 0, borderTop: '1px solid var(--border)' }}
+        >
+          تنبيه الرصيد: الرصيد المنخفض أقل من 100$ أو 100,000 د.ع. يُخصم رصيد المورّد تلقائيًا عند
+          تأكيد الحجز وإصدار التذكرة.
         </p>
       </section>
 
       {/* Movement Ledger Statement Panel */}
       <section className="panel ops-card">
-        <div className="ops-toolbar" style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div
+          className="ops-toolbar"
+          style={{
+            padding: '16px 20px',
+            borderBottom: '1px solid var(--border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
           <div>
             <h3 style={{ fontSize: 15, margin: 0 }}>كشف حركة أرصدة الموردين</h3>
             <p className="ops-note" style={{ margin: '4px 0 0 0' }}>
-              اضغط على «كشف الحساب» أمام أي مورّد في الجدول أعلاه لعرض وتدقيق كشف حركاته المباشرة (API 066).
+              اضغط على «كشف الحساب» أمام أي مورّد في الجدول أعلاه لعرض وتدقيق كشف حركاته المباشرة.
             </p>
           </div>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={handleExportCSV}
-          >
-            <i data-icon="download"><Icon name="download" /></i>
+          <button type="button" className="button secondary" onClick={handleExportCSV}>
+            <i data-icon="download">
+              <Icon name="download" />
+            </i>
             تصدير الكشف CSV
           </button>
         </div>
@@ -464,7 +560,7 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
         <Drawer
           open={showAddSupplier}
           onClose={() => setShowAddSupplier(false)}
-          eyebrow="إدارة المورّدين (API 068)"
+          eyebrow="إدارة المورّدين"
           title="إضافة مورّد جديد"
         >
           <AddSupplierModal
@@ -501,12 +597,16 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
       {accountDrawer.open && (
         <Drawer
           open={accountDrawer.open}
-          onClose={() => setAccountDrawer({ open: false, providerId: '', currency: 'USD', name: '', balance: 0 })}
-          eyebrow="حساب المورّد · رصيد مسبق الدفع (API 066)"
-          title={`${accountDrawer.name || (liveSuppliers.find(s => String(s.id) === String(accountDrawer.providerId))?.name) || 'المورّد'} · ${accountDrawer.currency}`}
+          onClose={() =>
+            setAccountDrawer({ open: false, providerId: '', currency: 'USD', name: '', balance: 0 })
+          }
+          eyebrow="حساب المورّد · رصيد مسبق الدفع"
+          title={`${accountDrawer.name || liveSuppliers.find((s) => String(s.id) === String(accountDrawer.providerId))?.name || 'المورّد'} · ${accountDrawer.currency}`}
         >
           <div className="credit-balance" style={{ marginBottom: 16 }}>
-            <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>الرصيد المتاح لدى المورّد</span>
+            <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>
+              الرصيد المتاح لدى المورّد
+            </span>
             <strong style={{ fontSize: 26, color: 'var(--green)' }}>
               <bdi>{money(drawerBalance || accountDrawer.balance, accountDrawer.currency)}</bdi>
             </strong>
@@ -569,19 +669,29 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                       processedDrawerItems.map((e, idx) => {
                         const isIssue = e.type === 'issue' || e.type === 'debit';
                         const isReturn = e.type === 'return' || e.type === 'refund';
-                        const isDeposit = e.type === 'deposit' || e.type === 'credit' || e.type === 'topup' || !e.type;
+                        const isDeposit =
+                          e.type === 'deposit' ||
+                          e.type === 'credit' ||
+                          e.type === 'topup' ||
+                          !e.type;
                         const dateStr = e.at || e.created_at || e.created_at_utc;
                         const amountVal = Number(e.amount_usd ?? e.amount ?? 0);
-                        const afterVal = e.calculatedAfter ?? (e.balance_after_usd ?? e.after ?? 0);
+                        const afterVal = e.calculatedAfter ?? e.balance_after_usd ?? e.after ?? 0;
                         return (
                           <tr key={e.id || idx}>
                             <td>
-                              <span className={`ops-status ${isIssue ? 'processing' : isReturn ? 'partialRefund' : 'paid'}`}>
+                              <span
+                                className={`ops-status ${isIssue ? 'processing' : isReturn ? 'partialRefund' : 'paid'}`}
+                              >
                                 {labels[e.type] || e.type || 'حركة رصيد'}
                               </span>
                               {dateStr && (
-                                <small style={{ color: 'var(--muted)', display: 'block', marginTop: 4 }}>
-                                  {new Date(dateStr).toLocaleString(uiLocale(), { timeZone: 'Asia/Baghdad' })}
+                                <small
+                                  style={{ color: 'var(--muted)', display: 'block', marginTop: 4 }}
+                                >
+                                  {new Date(dateStr).toLocaleString(uiLocale(), {
+                                    timeZone: 'Asia/Baghdad',
+                                  })}
                                 </small>
                               )}
                             </td>
@@ -591,8 +701,14 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                               </bdi>
                             </td>
                             <td>
-                              <bdi style={{ color: (isDeposit || isReturn) ? 'var(--c-2b5a26)' : 'inherit' }}>
-                                {(isDeposit || isReturn) ? money(amountVal, accountDrawer.currency) : '—'}
+                              <bdi
+                                style={{
+                                  color: isDeposit || isReturn ? 'var(--c-2b5a26)' : 'inherit',
+                                }}
+                              >
+                                {isDeposit || isReturn
+                                  ? money(amountVal, accountDrawer.currency)
+                                  : '—'}
                               </bdi>
                             </td>
                             <td>
@@ -604,9 +720,20 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                                 <button
                                   type="button"
                                   className="text-action"
-                                  style={{ fontSize: 11, padding: 0, display: 'block', marginTop: 3 }}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: 0,
+                                    display: 'block',
+                                    marginTop: 3,
+                                  }}
                                   onClick={() => {
-                                    setAccountDrawer({ open: false, providerId: '', currency: 'USD', name: '', balance: 0 });
+                                    setAccountDrawer({
+                                      open: false,
+                                      providerId: '',
+                                      currency: 'USD',
+                                      name: '',
+                                      balance: 0,
+                                    });
                                     onOpenBooking?.(e.booking_id);
                                   }}
                                 >
@@ -614,7 +741,9 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                                 </button>
                               )}
                               {e.note && (
-                                <small style={{ color: 'var(--muted)', display: 'block' }}>{e.note}</small>
+                                <small style={{ color: 'var(--muted)', display: 'block' }}>
+                                  {e.note}
+                                </small>
                               )}
                             </td>
                           </tr>
@@ -622,8 +751,13 @@ export function SupplierCreditPage({ onNavigate, onOpenBooking, searchQuery = ''
                       })
                     ) : (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', padding: 25, color: 'var(--muted)' }}>
-                          <p style={{ fontWeight: 600, marginBottom: 4 }}>لا توجد حركات مسجلة لهذا المورّد حتى الآن.</p>
+                        <td
+                          colSpan={5}
+                          style={{ textAlign: 'center', padding: 25, color: 'var(--muted)' }}
+                        >
+                          <p style={{ fontWeight: 600, marginBottom: 4 }}>
+                            لا توجد حركات مسجلة لهذا المورّد حتى الآن.
+                          </p>
                           <small>No transactions recorded for this supplier yet.</small>
                         </td>
                       </tr>

@@ -5,6 +5,8 @@ import Layout from '../components/layout/Layout';
 import { Drawer } from '../components/ui/Drawer';
 import { LoadingState } from '../components/ui/LoadingState';
 import { bookingsApi } from '../services/api/bookingsApi';
+import { audienceApi } from '../services/api/audienceApi';
+import { inboxApi } from '../services/api/inboxApi';
 import { auth, canSeePage, ALL_PAGES } from '../auth/access';
 import { useSession } from '../auth/useSession';
 import LoginScreen from '../auth/LoginScreen';
@@ -171,23 +173,35 @@ function Dashboard({ session }) {
   const [serverBookings, setServerBookings] = useState([]);
   useEffect(() => {
     let active = true;
-    const shouldLoad = currentPage === 'bookings' || currentPage === 'overview';
     const load = () => {
-      if (!shouldLoad) return;
       bookingsApi.listBookings({ limit: 100 })
         .then(result => { if (active) setServerBookings((result.items || []).map(bookingsApi.mapRecordToRow)); })
         .catch(() => { if (active) setServerBookings([]); });
     };
-    const onUpdate = () => {
-      if (shouldLoad) load();
-    };
+    const onUpdate = () => load();
     const onLoaded = event => { if (active && Array.isArray(event.detail)) setServerBookings(event.detail); };
-    if (shouldLoad) load();
+    load();
     window.addEventListener('yar:bookings-updated', onUpdate);
     window.addEventListener('yar:bookings-loaded', onLoaded);
     return () => { active = false; window.removeEventListener('yar:bookings-updated', onUpdate); window.removeEventListener('yar:bookings-loaded', onLoaded); };
-  }, [currentPage]);
+  }, []);
   const awaitingBookings = useMemo(() => serverBookings.filter(b => b.status === 'awaiting'), [serverBookings]);
+  const [audienceCount, setAudienceCount] = useState(0);
+  const [inboxCount, setInboxCount] = useState(0);
+  useEffect(() => {
+    let active = true;
+    if (canSeePage('audience', session.role)) {
+      audienceApi.getAudience(300)
+        .then(res => { if (active) setAudienceCount(Array.isArray(res?.items) ? res.items.length : 0); })
+        .catch(() => { if (active) setAudienceCount(0); });
+    }
+    if (canSeePage('inbox', session.role)) {
+      inboxApi.getInquiries()
+        .then(res => { if (active) setInboxCount(Array.isArray(res?.items) ? res.items.length : 0); })
+        .catch(() => { if (active) setInboxCount(0); });
+    }
+    return () => { active = false; };
+  }, [session.role]);
   const activeBooking = activeBookingId ? serverBookings.find(b => String(b.id) === String(activeBookingId) || String(b.rawId) === String(activeBookingId)) : null;
 
   const closeMenu = useCallback(() => setIsMobileMenuOpen(false), []);
@@ -235,6 +249,9 @@ function Dashboard({ session }) {
       searchQuery={globalQuery}
       onSearchChange={setGlobalQuery}
       awaitingCount={awaitingBookings.length}
+      bookingsCount={serverBookings.length}
+      audienceCount={audienceCount}
+      inboxCount={inboxCount}
       awaitingBookings={awaitingBookings}
       isMobileMenuOpen={isMobileMenuOpen}
       onToggleMobileMenu={() => setIsMobileMenuOpen(v => !v)}
