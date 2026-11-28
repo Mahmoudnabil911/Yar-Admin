@@ -89,8 +89,8 @@ export default function ContentPage() {
       ]);
       setRemoteRecords(Array.isArray(contentRes?.items) ? contentRes.items : []);
       const pkgItems = (servicesRes?.items || [])
-        .filter((s) => s.service_type === 'package')
-        .map((s) => ({
+        .filter(s => s.service_type === 'package')
+        .map(s => ({
           id: String(s.id),
           name: s.name || '',
           status: s.active === false ? 'archived' : s.published ? 'published' : 'draft',
@@ -110,7 +110,7 @@ export default function ContentPage() {
       loadBackendData();
       return undefined;
     }
-    return contentStorage.subscribe(() => setTick((t) => t + 1));
+    return contentStorage.subscribe(() => setTick(t => t + 1));
   }, [hasAuth, loadBackendData]);
 
   const [tab, setTab] = useState('home');
@@ -124,26 +124,24 @@ export default function ContentPage() {
 
   const records = useMemo(
     () => (hasAuth ? remoteRecords : contentStorage.getRecords()),
-    [hasAuth, remoteRecords, tick],
+    [hasAuth, remoteRecords, tick]
   );
   const packages = useMemo(
     () => (hasAuth ? remotePackages : catalogStorage.getRecords('packages')),
-    [hasAuth, remotePackages, tick],
+    [hasAuth, remotePackages, tick]
   );
 
   const activeStateLabels = hasAuth ? states : localStates;
   const kind = tab === 'home' ? 'banners' : tab;
-  const singleton = (type) => records.find((r) => r.kind === type);
-  const working = (r) => r?.draft || r?.published || {};
-  const titleOf = (r) => {
+  const singleton = type => records.find(r => r.kind === type);
+  const working = r => r?.draft || r?.published || {};
+  const titleOf = r => {
     const payload = working(r);
     return payload.title || payload.question || payload.city || 'محتوى بلا عنوان';
   };
 
-  const linkedPrice = (payload) => {
-    const linked = packages.find(
-      (item) => String(item.id) === String(payload.packageId) && item.status === 'published',
-    );
+  const linkedPrice = payload => {
+    const linked = packages.find(item => String(item.id) === String(payload.packageId) && item.status === 'published');
     if (!linked) return '';
     if (hasAuth && linked.priceUSD > 0) {
       return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(linked.priceUSD);
@@ -151,37 +149,31 @@ export default function ContentPage() {
     if (!['5', '7'].includes(payload.nights)) return '';
     const field = payload.nights === '5' ? 'price5USD' : 'price7USD';
     const prices = (Array.isArray(linked.hotelOptions) ? linked.hotelOptions : [])
-      .map((opt) => Number(opt[field]))
-      .filter((p) => Number.isFinite(p) && p > 0);
+      .map(opt => Number(opt[field]))
+      .filter(p => Number.isFinite(p) && p > 0);
     return prices.length
       ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.min(...prices))
       : '';
   };
 
-  const effective = (type) => {
+  const effective = type => {
     if (hasAuth) {
       return records
-        .filter(
-          (r) =>
-            r.kind === type &&
-            !r.archived &&
-            r.published &&
-            ['published', 'changes'].includes(r.state || 'published'),
-        )
+        .filter(r => r.kind === type && !r.archived && r.published && ['published', 'changes'].includes(r.state || 'published'))
         .sort((a, b) => (a.order || 0) - (b.order || 0))
-        .map((r) => ({ ...r, payload: r.published }));
+        .map(r => ({ ...r, payload: r.published }));
     }
     return M.live(records, type, M.today()).filter(
-      (r) => type !== 'banners' || r.payload.target !== 'package' || linkedPrice(r.payload),
+      r => type !== 'banners' || r.payload.target !== 'package' || linkedPrice(r.payload)
     );
   };
 
-  const getRecordState = (r) => {
+  const getRecordState = r => {
     if (hasAuth && r?.state) return r.state;
     return M.stateOf(r, M.today());
   };
 
-  const stateBadge = (r) => {
+  const stateBadge = r => {
     const s = getRecordState(r);
     return (
       <span className={`cms-state ${s}`}>
@@ -194,15 +186,13 @@ export default function ContentPage() {
   // List rows for current kind
   const { allRows, activeRows, rows } = useMemo(() => {
     if (tab === 'support') return { allRows: [], activeRows: [], rows: [] };
-    const all = records
-      .filter((r) => r.kind === kind)
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
-    const active = all.filter((r) => !r.archived);
+    const all = records.filter(r => r.kind === kind).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const active = all.filter(r => !r.archived);
     const q = normalizeSearch(query);
     const filtered = all.filter(
-      (r) =>
+      r =>
         (filter === 'all' || getRecordState(r) === filter) &&
-        (!q || normalizeSearch(JSON.stringify(working(r))).includes(q)),
+        (!q || normalizeSearch(JSON.stringify(working(r))).includes(q))
     );
     return { allRows: all, activeRows: active, rows: filtered };
   }, [records, kind, tab, filter, query, tick, hasAuth]);
@@ -229,8 +219,7 @@ export default function ContentPage() {
       if (!String(p.imageAlt || '').trim()) return 'اكتب وصف الصورة للقارئ (imageAlt) قبل النشر.';
       if (!String(p.buttonLabel || '').trim()) return 'اكتب نص زر العرض قبل النشر.';
       if (!String(p.target || '').trim()) return 'اختر وجهة الزر قبل النشر.';
-      if (p.target === 'package' && !String(p.packageId || '').trim())
-        return 'اختر الباقة المرتبطة قبل النشر.';
+      if (p.target === 'package' && !String(p.packageId || '').trim()) return 'اختر الباقة المرتبطة قبل النشر.';
     } else if (kindType === 'destinations') {
       if (!String(p.city || '').trim()) return 'اختر الوجهة قبل النشر.';
       if (!String(p.title || '').trim()) return 'اكتب عنوان الوجهة قبل النشر.';
@@ -263,7 +252,7 @@ export default function ContentPage() {
             editingRecord.id,
             editingType,
             editingRecord.revision ?? 0,
-            payload,
+            payload
           );
           if (publish) {
             const rev = savedItem?.revision ?? (editingRecord.revision ?? 0) + 1;
@@ -292,7 +281,7 @@ export default function ContentPage() {
         showToast(
           publish
             ? 'نُشرت النسخة على الخادم بنجاح.'
-            : 'حُفظت المسودة على الخادم، وبقيت النسخة المنشورة كما هي.',
+            : 'حُفظت المسودة على الخادم، وبقيت النسخة المنشورة كما هي.'
         );
       } finally {
         setSaving(false);
@@ -302,17 +291,11 @@ export default function ContentPage() {
 
     try {
       const context = { packages };
-      const beforeIds = new Set(records.map((i) => i.id));
-      let candidate = M.saveDraft(
-        records,
-        editingType,
-        editingRecord?.id || null,
-        payload,
-        context,
-      );
+      const beforeIds = new Set(records.map(i => i.id));
+      let candidate = M.saveDraft(records, editingType, editingRecord?.id || null, payload, context);
       const saved = editingRecord
-        ? candidate.find((i) => i.id === editingRecord.id)
-        : candidate.find((i) => i.kind === editingType && !beforeIds.has(i.id));
+        ? candidate.find(i => i.id === editingRecord.id)
+        : candidate.find(i => i.kind === editingType && !beforeIds.has(i.id));
 
       if (!saved) throw new Error('تعذر تحديد مسودة المحتوى المحفوظة.');
       if (publish) candidate = M.publish(candidate, saved.id, context);
@@ -322,7 +305,7 @@ export default function ContentPage() {
       showToast(
         publish
           ? 'نُشرت النسخة في المعاينة المحلية.'
-          : 'حُفظت المسودة محليًا، وبقيت النسخة المنشورة كما هي.',
+          : 'حُفظت المسودة محليًا، وبقيت النسخة المنشورة كما هي.'
       );
     } catch (err) {
       throw err;
@@ -353,7 +336,7 @@ export default function ContentPage() {
     }
   };
 
-  const handlePublishDirect = async (r) => {
+  const handlePublishDirect = async r => {
     if (hasAuth) {
       const missingErr = validatePublishFields(r.kind, working(r));
       if (missingErr) {
@@ -371,7 +354,7 @@ export default function ContentPage() {
           err?.code === 'invalid_request'
             ? 'تعذر النشر: تأكد من اكتمال جميع الحقول المطلوبة (مثل وصف الصورة والنص) ثم أعد المحاولة.'
             : err.message,
-          'error',
+          'error'
         );
       }
       return;
@@ -388,7 +371,7 @@ export default function ContentPage() {
     }
   };
 
-  const handleArchive = async (r) => {
+  const handleArchive = async r => {
     if (hasAuth) {
       try {
         await appContentApi.archive(r.id, r.revision ?? 1);
@@ -409,7 +392,7 @@ export default function ContentPage() {
     }
   };
 
-  const handleRestore = async (r) => {
+  const handleRestore = async r => {
     if (hasAuth) {
       try {
         await appContentApi.restore(r.id, r.revision ?? 1);
@@ -432,7 +415,7 @@ export default function ContentPage() {
 
   const handleMove = async (r, delta) => {
     if (hasAuth) {
-      const idx = activeRows.findIndex((item) => item.id === r.id);
+      const idx = activeRows.findIndex(item => item.id === r.id);
       const neighbor = activeRows[idx + delta];
       if (!neighbor) return;
       try {
@@ -602,8 +585,7 @@ export default function ContentPage() {
                   <div>
                     <h2>{tab === 'home' ? 'البنرات والعروض' : tabs[tab]}</h2>
                     <p>
-                      {num(rows.length)} من {num(allRows.length)} مادة ·{' '}
-                      {num(effective(kind).length)} منشورة
+                      {num(rows.length)} من {num(allRows.length)} مادة · {num(effective(kind).length)} منشورة
                     </p>
                   </div>
                   <button className="button primary" type="button" onClick={handleOpenAdd}>
@@ -612,10 +594,10 @@ export default function ContentPage() {
                     {kind === 'banners'
                       ? 'بنر'
                       : kind === 'destinations'
-                        ? 'وجهة'
-                        : kind === 'notifications'
-                          ? 'إشعار'
-                          : 'سؤال'}
+                      ? 'وجهة'
+                      : kind === 'notifications'
+                      ? 'إشعار'
+                      : 'سؤال'}
                   </button>
                 </div>
 
@@ -625,14 +607,14 @@ export default function ContentPage() {
                     <input
                       type="search"
                       value={query}
-                      onChange={(e) => setQuery(e.target.value)}
+                      onChange={e => setQuery(e.target.value)}
                       placeholder="ابحث في عنوان المحتوى أو نصه…"
                     />
                   </label>
 
                   <label className="cms-filter-label">
                     <span className="sr-only">حالة المحتوى</span>
-                    <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                    <select value={filter} onChange={e => setFilter(e.target.value)}>
                       <option value="all">كل الحالات</option>
                       {Object.entries(activeStateLabels).map(([k, label]) => (
                         <option key={k} value={k}>
@@ -650,9 +632,9 @@ export default function ContentPage() {
                       <strong>جاري تحميل المحتوى من الخادم...</strong>
                     </div>
                   ) : rows.length ? (
-                    rows.map((record) => {
+                    rows.map(record => {
                       const payload = working(record);
-                      const index = activeRows.findIndex((item) => item.id === record.id);
+                      const index = activeRows.findIndex(item => item.id === record.id);
                       const description = payload.body || payload.answer || '';
                       const publishedRef =
                         !hasAuth &&
@@ -667,19 +649,19 @@ export default function ContentPage() {
                       const referenceNote = publishedRef
                         ? 'الباقة المرتبطة أو سعرها غير متاح حاليًا؛ يبقى البنر محفوظًا ولا يظهر في معاينة التطبيق.'
                         : draftRef
-                          ? 'رابط الباقة في المسودة يحتاج مراجعة قبل النشر.'
-                          : '';
+                        ? 'رابط الباقة في المسودة يحتاج مراجعة قبل النشر.'
+                        : '';
 
                       const meta =
                         record.kind === 'faqs'
                           ? faqCategories[payload.category]
                           : record.kind === 'notifications'
-                            ? `${notificationCategories[payload.category] || ''} · ${audiences[payload.audience] || ''}`
-                            : record.kind === 'destinations'
-                              ? payload.city
-                              : payload.target === 'package'
-                                ? `باقة مرتبطة · ${payload.nights || '—'} ليالٍ`
-                                : targets[payload.target] || '';
+                          ? `${notificationCategories[payload.category] || ''} · ${audiences[payload.audience] || ''}`
+                          : record.kind === 'destinations'
+                          ? payload.city
+                          : payload.target === 'package'
+                          ? `باقة مرتبطة · ${payload.nights || '—'} ليالٍ`
+                          : targets[payload.target] || '';
 
                       return (
                         <article
@@ -690,11 +672,7 @@ export default function ContentPage() {
                             <div className="cms-media cms-card-media">
                               {payload.image ? (
                                 <img
-                                  src={
-                                    payload.image.startsWith('assets/')
-                                      ? `/${payload.image}`
-                                      : payload.image
-                                  }
+                                  src={payload.image.startsWith('assets/') ? `/${payload.image}` : payload.image}
                                   alt={payload.imageAlt || titleOf(record)}
                                   loading="lazy"
                                 />
@@ -727,8 +705,7 @@ export default function ContentPage() {
                                   {' '}
                                   ·{' '}
                                   <bdi>
-                                    {payload.startDate || 'بداية مفتوحة'} ←{' '}
-                                    {payload.endDate || 'نهاية مفتوحة'}
+                                    {payload.startDate || 'بداية مفتوحة'} ← {payload.endDate || 'نهاية مفتوحة'}
                                   </bdi>
                                 </>
                               ) : null}
@@ -811,8 +788,7 @@ export default function ContentPage() {
               </section>
 
               <p className="cms-section-note">
-                الترتيب يغيّر تسلسل المحتوى داخل التطبيق. حفظ المسودة يحافظ على النسخة المنشورة حتى
-                تختار النشر.
+                الترتيب يغيّر تسلسل المحتوى داخل التطبيق. حفظ المسودة يحافظ على النسخة المنشورة حتى تختار النشر.
               </p>
             </>
           )}
@@ -854,9 +830,8 @@ export default function ContentPage() {
                   {effective('banners').length ? (
                     <>
                       <h3 className="cms-preview-section-title">باقات وعروض مختارة</h3>
-                      {effective('banners').map((item) => {
-                        const price =
-                          item.payload.target === 'package' ? linkedPrice(item.payload) : '';
+                      {effective('banners').map(item => {
+                        const price = item.payload.target === 'package' ? linkedPrice(item.payload) : '';
                         const imgSrc = item.payload.image?.startsWith('assets/')
                           ? `/${item.payload.image}`
                           : item.payload.image;
@@ -875,9 +850,7 @@ export default function ContentPage() {
                                       <strong>
                                         من <bdi>{price} $</bdi>
                                       </strong>
-                                      <small>
-                                        {item.payload.nights} ليالٍ · للشخص عند حجز شخصين
-                                      </small>
+                                      <small>{item.payload.nights} ليالٍ · للشخص عند حجز شخصين</small>
                                     </>
                                   ) : (
                                     <small>سعر الباقة المرتبطة غير متاح حاليًا</small>
@@ -904,7 +877,7 @@ export default function ContentPage() {
               ) : (
                 <>
                   {effective(tab).length ? (
-                    effective(tab).map((item) => {
+                    effective(tab).map(item => {
                       const p = item.payload;
                       const imgSrc = p.image?.startsWith('assets/') ? `/${p.image}` : p.image;
                       if (tab === 'destinations') {
@@ -979,9 +952,7 @@ export default function ContentPage() {
                       );
                     })
                   ) : (
-                    <p className="cms-preview-empty">
-                      لا يوجد محتوى منشور وسارٍ في هذا القسم اليوم.
-                    </p>
+                    <p className="cms-preview-empty">لا يوجد محتوى منشور وسارٍ في هذا القسم اليوم.</p>
                   )}
                 </>
               )}
