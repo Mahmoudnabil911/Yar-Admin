@@ -31,7 +31,6 @@ const AudiencePage = lazy(() => import('../features/audience/AudiencePage'));
 const ContentPage = lazy(() => import('../features/content/ContentPage'));
 const StaffPage = lazy(() => import('../accounts/UsersPage'));
 const InboxPage = lazy(() => import('../inbox/InboxPage'));
-const DataTransferModal = lazy(() => import('../features/data/DataTransferModal'));
 
 // Legacy query values that no longer have their own page.
 // `payments` → bookings (financial details live inside each booking);
@@ -141,7 +140,6 @@ function Dashboard({ session }) {
   const [activeBookingId, setActiveBookingId] = useState(null);
   const [financeOpen, setFinanceOpen] = useState(false);
   const [createBookingOpen, setCreateBookingOpen] = useState(false);
-  const [dataOpen, setDataOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Deep link: ?page=bookings&bookingId=...
@@ -242,7 +240,6 @@ function Dashboard({ session }) {
       onCloseMobileMenu={closeMenu}
       onOpenBooking={handleOpenBooking}
       onSignOut={() => auth.signOut()}
-      onOpenDataTransfer={() => setDataOpen(true)}
       onOpenProfile={() => handleNavigate('profile')}
     >
       <Suspense fallback={<div className="page-loading" role="status">جاري التحميل...</div>}>
@@ -278,12 +275,6 @@ function Dashboard({ session }) {
         onClose={() => setCreateBookingOpen(false)}
         onSuccess={newBooking => { setCreateBookingOpen(false); handleOpenBooking(newBooking.id); }}
       />
-
-      {dataOpen && (
-        <Suspense fallback={null}>
-          <DataTransferModal isOpen={dataOpen} onClose={() => setDataOpen(false)} />
-        </Suspense>
-      )}
     </Layout>
   );
 }

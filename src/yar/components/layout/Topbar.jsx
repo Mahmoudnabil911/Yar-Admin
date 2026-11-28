@@ -62,7 +62,6 @@ export function Topbar({
   awaitingBookings = [],
   onOpenBooking,
   onSignOut,
-  onOpenDataTransfer,
   onOpenProfile,
   onNavigate,
 }) {
@@ -165,11 +164,6 @@ export function Topbar({
               </div>
               <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onOpenProfile?.(); }}>ملفي الشخصي</button>
               <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onOpenProfile?.(); }}>تغيير كلمة المرور</button>
-              {can('data.transfer') && (
-                <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onOpenDataTransfer?.(); }}>
-                  تصدير / استيراد البيانات
-                </button>
-              )}
               <button type="button" role="menuitem" className="menu-item" onClick={() => { setShowProfile(false); onSignOut?.(); }}>
                 تسجيل الخروج
               </button>

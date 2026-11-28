@@ -17,7 +17,6 @@ export function Layout({
   onToggleMobileMenu,
   onCloseMobileMenu,
   onSignOut,
-  onOpenDataTransfer,
   onOpenProfile,
   children
 }) {
@@ -52,7 +51,6 @@ export function Layout({
           awaitingBookings={awaitingBookings}
           onOpenBooking={onOpenBooking}
           onSignOut={onSignOut}
-          onOpenDataTransfer={onOpenDataTransfer}
           onOpenProfile={onOpenProfile}
           onNavigate={onNavigate}
         />

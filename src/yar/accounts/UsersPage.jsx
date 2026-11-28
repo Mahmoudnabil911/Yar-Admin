@@ -251,7 +251,7 @@ export default function UsersPage() {
       </div>
 
       {tab === 'users' ? (
-        <>
+        <section className="panel ops-card account-panel">
           <div className="account-toolbar">
             <label className="account-search">
               <Search />
@@ -387,62 +387,64 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
-        </>
+        </section>
       ) : (
-        <div className="account-request-list">
-          {requests.length === 0 && <p>{t('لا توجد طلبات.', 'No requests.')}</p>}
-          {requests
-            .slice()
-            .reverse()
-            .map(r => (
-              <article key={r.id} className="account-request" id={`request-${r.id}`}>
-                <div>
-                  <h3>
-                    {r.name} · {formatPhone(r.phoneE164)}
-                  </h3>
-                  <p>
-                    {date(r.requestedAt)} · {t('حالة الطلب', 'Request Status')}:{' '}
-                    {r.status === 'pending'
-                      ? t('بانتظار المراجعة', 'Pending')
-                      : r.status === 'resolved'
-                      ? t('تم الحل', 'Resolved')
-                      : t('مرفوض', 'Rejected')}
-                  </p>
-                  <small>
-                    {r.reviewedBy} {r.resolvedAt && date(r.resolvedAt)}
-                  </small>
-                </div>
-                {r.status === 'pending' && (
-                  <div className="account-actions">
-                    <Button onClick={() => open('request', r)}>
-                      {t('إعادة تعيين كلمة المرور', 'Reset Password')}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={async () => {
-                        if (
-                          await confirmAction({
-                            message: t(
-                              'رفض هذا الطلب دون تغيير كلمة المرور؟',
-                              'Reject this request without changing the password?'
-                            ),
-                          })
-                        ) {
-                          try {
-                            await R.resolveReset(r.id, '', '', true);
-                          } catch (e) {
-                            showToast(errorText(e, lang), 'error');
-                          }
-                        }
-                      }}
-                    >
-                      {t('رفض', 'Reject')}
-                    </Button>
+        <section className="panel ops-card account-panel">
+          <div className="account-request-list">
+            {requests.length === 0 && <p>{t('لا توجد طلبات.', 'No requests.')}</p>}
+            {requests
+              .slice()
+              .reverse()
+              .map(r => (
+                <article key={r.id} className="account-request" id={`request-${r.id}`}>
+                  <div>
+                    <h3>
+                      {r.name} · {formatPhone(r.phoneE164)}
+                    </h3>
+                    <p>
+                      {date(r.requestedAt)} · {t('حالة الطلب', 'Request Status')}:{' '}
+                      {r.status === 'pending'
+                        ? t('بانتظار المراجعة', 'Pending')
+                        : r.status === 'resolved'
+                        ? t('تم الحل', 'Resolved')
+                        : t('مرفوض', 'Rejected')}
+                    </p>
+                    <small>
+                      {r.reviewedBy} {r.resolvedAt && date(r.resolvedAt)}
+                    </small>
                   </div>
-                )}
-              </article>
-            ))}
-        </div>
+                  {r.status === 'pending' && (
+                    <div className="account-actions">
+                      <Button onClick={() => open('request', r)}>
+                        {t('إعادة تعيين كلمة المرور', 'Reset Password')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={async () => {
+                          if (
+                            await confirmAction({
+                              message: t(
+                                'رفض هذا الطلب دون تغيير كلمة المرور؟',
+                                'Reject this request without changing the password?'
+                              ),
+                            })
+                          ) {
+                            try {
+                              await R.resolveReset(r.id, '', '', true);
+                            } catch (e) {
+                              showToast(errorText(e, lang), 'error');
+                            }
+                          }
+                        }}
+                      >
+                        {t('رفض', 'Reject')}
+                      </Button>
+                    </div>
+                  )}
+                </article>
+              ))}
+          </div>
+        </section>
       )}
 
       {modal && (
