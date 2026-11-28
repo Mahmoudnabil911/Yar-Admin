@@ -5,6 +5,7 @@ import { useToast } from '../../components/ui/Toast';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { audienceApi } from '../../services/api/audienceApi';
 import UserDetailsDrawer from './UserDetailsDrawer';
+import { InsightsReportsPanel, InsightsDemandPanel } from './AudienceInsightsPanels';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 
 const tabs = [
@@ -522,42 +523,11 @@ export default function AudiencePage() {
           </section>
         )}
 
-        {/* TAB 3: التقارير والتحليل (قيد التطوير في الـ Backend) */}
-        {tab === 'reports' && (
-          <section className="panel aud-panel">
-            <div className="aud-panel-heading">
-              <div>
-                <h2>التقارير والتحليل</h2>
-                <p>تحليلات وإحصاءات استخدام التطبيق ومؤشرات العمليات.</p>
-              </div>
-            </div>
-            <div className="aud-empty">
-              <Icon name="chart" />
-              <strong>التقارير والتحليلات قيد التطوير</strong>
-              <p>لم يتم تجهيز خوارزميات وتحليلات التقارير بعد من قِبل مطور الـ Backend.</p>
-            </div>
-          </section>
-        )}
+        {/* TAB 3: التقارير والتحليل (Live Backend Insights API) */}
+        {tab === 'reports' && <InsightsReportsPanel />}
 
-        {/* TAB 4: الطلب والاهتمامات (قيد التجهيز في الـ Backend) */}
-        {tab === 'insights' && (
-          <section className="panel aud-panel">
-            <div className="aud-panel-heading">
-              <div>
-                <h2>الطلب والاهتمامات</h2>
-                <p>تحليل سلوك واهتمامات مستخدمي التطبيق والأكثر طلباً.</p>
-              </div>
-            </div>
-            <div className="aud-empty">
-              <Icon name="search" />
-              <strong>تحليلات الطلب والاهتمامات قيد التجهيز</strong>
-              <p>
-                سيتم ربط هذا القسم فور اكتمال خوارزميات تحليل طلبات واهتمامات مستخدمي التطبيق في الـ
-                Backend.
-              </p>
-            </div>
-          </section>
-        )}
+        {/* TAB 4: الطلب والاهتمامات (Live Backend Demand API) */}
+        {tab === 'insights' && <InsightsDemandPanel />}
       </div>
 
       <UserDetailsDrawer
