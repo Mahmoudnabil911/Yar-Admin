@@ -8,4 +8,8 @@
 @media(max-width:640px){.inbox-workspace{display:block;min-height:0}.inbox-folders{padding:10px 0;flex-direction:row}.inbox-folders button{white-space:nowrap}.inbox-detail{position:static;inset:auto;z-index:auto;padding:20px 12px;max-height:none}.inbox-demo-label{font-size:11px;align-items:flex-start}.inbox-filters{padding:12px}.inquiry-row-heading{grid-template-columns:32px minmax(0,1fr) auto}.inquiry-row-meta{font-size:9px}.inbox-list{height:340px}.inbox-heading h1{font-size:24px}}
 
 .inbox-detail button.bg-primary{background:var(--public-forest);color:var(--public-cream)}.dark .inbox-detail button.bg-primary{background:var(--public-gold);color:var(--public-forest)}
+.dark .inbox-page,.dark .inquiry-overview{--accent:oklch(.28 .025 164);--accent-foreground:var(--public-cream)}
+.dark .inbox-folders button:not(.bg-primary){color:var(--public-ink)}
+.dark .inbox-folders button:not(.bg-primary):hover{background:oklch(.28 .025 164);color:var(--public-cream)}
+.dark .inbox-folders button.bg-primary:hover{background:var(--public-gold);color:var(--public-forest);opacity:.92}
 @media(min-width:641px) and (max-width:950px){.inbox-workspace{grid-template-columns:minmax(0,1fr)}.inbox-folders{flex-direction:row;overflow:auto;border-inline-end:0;border-block-end:1px solid var(--inbox-line);padding:10px 0}.inbox-folders button{flex-shrink:0;white-space:nowrap}.inbox-folders span{margin-inline-start:8px}.inbox-detail{grid-column:auto}}
