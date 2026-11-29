@@ -107,15 +107,20 @@ export interface NotificationItem {
 }
 
 export interface PublicContactPayload {
-  name: string;
+  full_name?: string;
+  name?: string;
   phone: string;
+  phone_country_code?: string;
+  category?: string;
   subject: string;
   message: string;
   email?: string;
+  booking_reference?: string;
 }
 
 export interface PublicContactResponse {
   id: number;
+  reference?: string;
   status: string;
   [key: string]: unknown;
 }

@@ -74,7 +74,9 @@ export default function PhoneField({
           </PopoverTrigger>
           <PopoverContent
             className="w-[280px] p-0 z-[150] bg-popover text-popover-foreground border border-border shadow-lg rounded-md"
-            align="start"
+            align={isEn ? 'start' : 'end'}
+            sideOffset={6}
+            collisionPadding={16}
             style={{ width: '280px', padding: 0 }}
           >
             <div className="flex items-center gap-2 border-b border-border px-3 py-2" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
