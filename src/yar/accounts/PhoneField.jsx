@@ -14,7 +14,7 @@ export default function PhoneField({
   value,
   onChange,
   required = true,
-  country = '+964',
+  country,
   onCountryChange,
   placeholder,
   autoComplete = 'tel',
@@ -22,18 +22,24 @@ export default function PhoneField({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [internalCountry, setInternalCountry] = useState(country || '+964');
+
+  const activeCountry = country !== undefined ? country : internalCountry;
 
   const { lang: prefLang } = usePrefs();
   const activeLang = propLang || prefLang || (typeof document !== 'undefined' ? document.documentElement.lang : 'ar');
   const isEn = activeLang === 'en';
 
-  const current = findCountry(country);
+  const current = findCountry(activeCountry);
   const CurrentFlag = current.Flag;
 
   function handleSelect(iso) {
     const selected = COUNTRIES.find((c) => c.iso === iso);
-    if (selected && onCountryChange) {
+    if (!selected) return;
+    if (onCountryChange) {
       onCountryChange(selected.code, selected.iso);
+    } else {
+      setInternalCountry(selected.code);
     }
   }
 
@@ -140,7 +146,7 @@ export default function PhoneField({
           inputMode="tel"
           autoComplete={autoComplete}
           maxLength={30}
-          placeholder={placeholder || current.placeholder || '0783 140 0500'}
+          placeholder={placeholder || current.placeholder || '783 140 0500'}
           value={value || ''}
           onChange={onChange}
           required={required}

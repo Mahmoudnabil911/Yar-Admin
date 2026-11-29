@@ -8,7 +8,7 @@
  * - PATCH /api/v1/bookings/:id/assign       (API 042 | Assign booking to staff)
  */
 
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
 
 export interface BookingCustomer {
   id?: number | string;
@@ -113,25 +113,11 @@ export interface CreateBookingPayload {
 }
 
 async function handleBookingResponse<T>(res: Response): Promise<T> {
-  if (!res.ok && (res.status === 502 || res.status === 504)) {
-    throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', res.status);
-  }
-  if (!res.ok && res.status === 503) {
-    throw new ApiAuthError('الخدمة مشغولة حالياً، يرجى المحاولة بعد قليل.', 'Service temporarily unavailable.', 'service_unavailable', res.status);
-  }
-  let json: any;
-  try {
-    json = await res.json();
-  } catch {
-    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Could not parse server response.', 'parse_error', res.status);
-  }
-  if (!res.ok || !json?.success) {
-    const code = json?.error?.code || `http_${res.status}`;
-    const ar = json?.message?.ar || 'حدث خطأ في استرجاع الحجوزات.';
-    const en = json?.message?.en || 'Failed to process bookings request.';
-    throw new ApiAuthError(ar, en, code, res.status);
-  }
-  return json.data as T;
+  return parseApiResponse<T>(
+    res,
+    'حدث خطأ في استرجاع الحجوزات.',
+    'Failed to process bookings request.'
+  );
 }
 
 function generateRequestKey(): string {

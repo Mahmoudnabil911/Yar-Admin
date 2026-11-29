@@ -3,6 +3,7 @@ import { useToast } from '../../components/ui/Toast';
 import { Drawer } from '../../components/ui/Drawer';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { bookingsApi } from '../../services/api/bookingsApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 
 function toLocalDateTimeInput(date) {
@@ -193,8 +194,7 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
       (onSuccess || onCreated)?.(createdRecord);
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء إرسال الحجز إلى الخادم.';
-      setErrorMsg(msg);
+      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء إرسال الحجز إلى الخادم.'));
     } finally {
       setIsSubmitting(false);
     }

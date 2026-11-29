@@ -31,6 +31,10 @@ const errors={
 };
 export function errorText(error,lang){
  if(!error)return '';
+ const backendMsg = lang === 'ar' ? (error.ar || error.en) : (error.en || error.ar);
+ if (backendMsg && !['Operation conflict', 'Invalid request', 'An error occurred during the request.'].includes(backendMsg)) {
+  return backendMsg;
+ }
  if (error.code === 'conflict' || error.message === 'Operation conflict' || error.en === 'Operation conflict') {
   return lang === 'ar' ? 'رقم الهاتف أو الحساب مسجل بالفعل مسبقاً.' : 'This phone number or account is already registered.';
  }

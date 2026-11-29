@@ -1,4 +1,4 @@
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
 
 export interface AudienceCustomer {
   id: number;
@@ -20,34 +20,7 @@ export interface BehaviorReport {
 }
 
 async function read<T>(response: Response, fallback: string): Promise<T> {
-  if (!response.ok && (response.status === 502 || response.status === 504)) {
-    throw new ApiAuthError(
-      'الخادم غير متاح حالياً.',
-      'Server unavailable.',
-      'bad_gateway',
-      response.status,
-    );
-  }
-  let envelope: any;
-  try {
-    envelope = await response.json();
-  } catch {
-    throw new ApiAuthError(
-      'تعذر معالجة استجابة الخادم.',
-      'Could not parse server response.',
-      'invalid_response',
-      response.status,
-    );
-  }
-  if (!response.ok || !envelope?.success) {
-    throw new ApiAuthError(
-      envelope?.message?.ar || fallback,
-      envelope?.message?.en || fallback,
-      envelope?.error?.code || `http_${response.status}`,
-      response.status,
-    );
-  }
-  return envelope.data as T;
+  return parseApiResponse<T>(response, fallback);
 }
 
 export interface InsightsQueryParams {

@@ -10,7 +10,7 @@
  * - POST  /api/v1/public/contact                  (API 126 | Send public contact message)
  */
 
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
 
 export interface InquiryReply {
   id?: number | string;
@@ -121,19 +121,7 @@ export interface PublicContactResponse {
 }
 
 async function handleInboxResponse<T>(res: Response, fallback = 'Operation failed'): Promise<T> {
-  let envelope: any;
-  try {
-    envelope = await res.json();
-  } catch {
-    throw new ApiAuthError('تعذر قراءة استجابة الخادم.', fallback, 'parse_error', res.status);
-  }
-  if (!res.ok || !envelope?.success) {
-    const code = envelope?.error?.code || `http_${res.status}`;
-    const ar = envelope?.message?.ar || fallback;
-    const en = envelope?.message?.en || fallback;
-    throw new ApiAuthError(ar, en, code, res.status);
-  }
-  return envelope.data as T;
+  return parseApiResponse<T>(res, fallback);
 }
 
 let cachedNotifications: { items: NotificationItem[] } | null = null;

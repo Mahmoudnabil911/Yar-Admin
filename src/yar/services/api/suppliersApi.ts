@@ -1,4 +1,4 @@
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
 
 export interface SupplierBalanceItem {
   id: number | string;
@@ -90,24 +90,7 @@ export interface CreateSupplierPayload {
 
 async function request<T>(path: string, init?: RequestInit, fallbackMsg = 'تعذر تنفيذ العملية.'): Promise<T> {
   const response = await fetchWithAuth(`${getApiBaseUrl()}${path}`, init);
-  if (!response.ok && (response.status === 502 || response.status === 504)) {
-    throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', response.status);
-  }
-  let envelope: any;
-  try {
-    envelope = await response.json();
-  } catch {
-    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Could not parse server response.', 'invalid_response', response.status);
-  }
-  if (!response.ok || !envelope?.success) {
-    throw new ApiAuthError(
-      envelope?.message?.ar || fallbackMsg,
-      envelope?.message?.en || fallbackMsg,
-      envelope?.error?.code || `http_${response.status}`,
-      response.status,
-    );
-  }
-  return envelope.data as T;
+  return parseApiResponse<T>(response, fallbackMsg);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({

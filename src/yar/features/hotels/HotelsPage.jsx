@@ -4,6 +4,7 @@ import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import HotelEditor from './HotelEditor';
@@ -269,7 +270,7 @@ export function HotelsPage({
       toast(nextPublished ? `تم نشر ${hotel.name}.` : `تم تحويل ${hotel.name} إلى مسودة.`);
       await fetchLiveHotels();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تحديث حالة النشر.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشر.'));
     }
   };
 
@@ -280,7 +281,7 @@ export function HotelsPage({
       toast(nextActive ? `تم تفعيل ${hotel.name}.` : `تم تعطيل ${hotel.name}.`);
       await fetchLiveHotels();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تحديث حالة النشاط.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشاط.'));
     }
   };
 

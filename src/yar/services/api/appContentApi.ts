@@ -16,7 +16,7 @@
  * - GET   /api/v1/admin/media                             (API 159)
  */
 
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
 
 export type CmsKind =
   | 'home'
@@ -78,24 +78,7 @@ export function sanitizeCmsPayload(kind: string, raw: Record<string, any> = {}):
 }
 
 async function parseEnvelope<T>(res: Response, fallbackMsg: string): Promise<T> {
-  if (!res.ok && (res.status === 502 || res.status === 504)) {
-    throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', res.status);
-  }
-  let json: any;
-  try {
-    json = await res.json();
-  } catch {
-    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Invalid server response.', 'invalid_response', res.status);
-  }
-  if (!res.ok || !json?.success) {
-    throw new ApiAuthError(
-      json?.message?.ar || fallbackMsg,
-      json?.message?.en || fallbackMsg,
-      json?.error?.code || `http_${res.status}`,
-      res.status
-    );
-  }
-  return json.data as T;
+  return parseApiResponse<T>(res, fallbackMsg);
 }
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({

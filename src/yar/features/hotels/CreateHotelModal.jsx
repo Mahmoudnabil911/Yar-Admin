@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 
 export function CreateHotelModal({
   isOpen,
@@ -100,8 +101,7 @@ export function CreateHotelModal({
       }
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ الفندق على الخادم.';
-      setErrorMsg(msg);
+      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء حفظ الفندق على الخادم.'));
     } finally {
       setIsSubmitting(false);
     }

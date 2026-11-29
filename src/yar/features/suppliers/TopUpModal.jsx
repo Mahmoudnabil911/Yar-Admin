@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 
@@ -37,7 +38,7 @@ export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', pr
       onDone?.(providerId, currency);
       onClose();
     } catch (err) {
-      setErrorMsg(err.message || 'تعذر شحن رصيد المورد.');
+      setErrorMsg(getApiErrorMessage(err, undefined, 'تعذر شحن رصيد المورد.'));
     } finally {
       setSubmitting(false);
     }

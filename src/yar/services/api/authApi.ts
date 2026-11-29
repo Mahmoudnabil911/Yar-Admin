@@ -2,6 +2,8 @@
  * YAR Odoo 18 Auth API client (OpenAPI 3.0.1 - yar_core v18.0.2.3.0)
  * Base URL: https://yar-odoo.samaalrosha.com
  */
+import { ApiAuthError, parseApiResponse, normalizeFetchError } from './apiError';
+export { ApiAuthError, parseApiResponse, normalizeFetchError, getApiErrorMessage } from './apiError';
 
 export interface BilingualMessage {
   ar: string;
@@ -70,22 +72,6 @@ export interface RegisterPayload {
 
 export interface GenericDataResponse {
   [key: string]: unknown;
-}
-
-export class ApiAuthError extends Error {
-  readonly code: string;
-  readonly ar: string;
-  readonly en: string;
-  readonly status: number;
-
-  constructor(ar: string, en: string, code = 'api_error', status = 400) {
-    super(en || ar);
-    this.name = 'ApiAuthError';
-    this.code = code;
-    this.ar = ar;
-    this.en = en;
-    this.status = status;
-  }
 }
 
 export interface StoredAuthTokens extends AuthTokens {
@@ -285,7 +271,10 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
             res = await send(token);
           } catch (networkErr) {
             // Network-level failure, socket drop, or 10s timeout
-            if (!canRetry || attempt >= MAX_ATTEMPTS - 1) throw networkErr;
+            if (!canRetry || attempt >= MAX_ATTEMPTS - 1) {
+              if (options.signal?.aborted) throw networkErr;
+              throw normalizeFetchError(networkErr);
+            }
             await new Promise(r => setTimeout(r, _backoffDelay(attempt)));
             continue;
           }
@@ -355,43 +344,20 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
       return envVal !== undefined ? envVal : DEFAULT_BASE_URL;
     }
 
-    async function handleResponse<T>(res: Response): Promise<T> {
-      let envelope: ApiEnvelope<T>;
+    async function fetchPublic(url: string, init: RequestInit): Promise<Response> {
       try {
-        envelope = await res.json();
-      } catch {
-        if (res.status === 502 || res.status === 504) {
-          throw new ApiAuthError(
-            'الخادم غير متاح حالياً أو يواجه ضغطاً، يرجى المحاولة بعد دقيقة.',
-            'Server is temporarily busy or unavailable; please retry in a minute.',
-            'bad_gateway',
-            res.status
-          );
-        }
-        if (res.status === 503) {
-          throw new ApiAuthError(
-            'الخدمة مشغولة حالياً، يرجى الانتظار قليلاً والمحاولة مجدداً.',
-            'Service temporarily busy, please try again in a moment.',
-            'service_unavailable',
-            res.status
-          );
-        }
-        throw new ApiAuthError(
-          'تعذر معالجة استجابة الخادم.',
-          'Server response could not be parsed.',
-          'parse_error',
-          res.status
-        );
+        return await fetch(url, init);
+      } catch (err) {
+        throw normalizeFetchError(err);
       }
+    }
 
-      if (!envelope.success || envelope.error) {
-        const code = envelope.error?.code || `http_${res.status}`;
-        const ar = envelope.message?.ar || 'حدث خطأ أثناء معالجة الطلب.';
-        const en = envelope.message?.en || 'An error occurred during the request.';
-        throw new ApiAuthError(ar, en, code, res.status);
-      }
-
-      return envelope.data as T;
+    async function handleResponse<T>(res: Response): Promise<T> {
+      return parseApiResponse<T>(
+        res,
+        'تعذر إتمام الطلب.',
+        'Request could not be completed.'
+      );
     }
 
     let mePromise: Promise<YarUser> | null = null;
@@ -405,7 +371,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async login(payload: LoginPayload): Promise<AuthTokens> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -507,7 +473,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async requestOtp(phone: string): Promise<boolean> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/otp/request`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/otp/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone }),
@@ -522,7 +488,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async verifyOtp(phone: string, code: string): Promise<boolean> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/otp/verify`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/otp/verify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone, code }),
@@ -537,7 +503,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async requestPasswordReset(phone: string): Promise<boolean> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/password/request`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/password/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone }),
@@ -552,7 +518,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async confirmPasswordReset(phone: string, code: string, newPassword: string): Promise<boolean> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/password/confirm`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/password/confirm`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -571,7 +537,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        */
       async register(payload: RegisterPayload): Promise<GenericDataResponse | null> {
         const baseUrl = getApiBaseUrl();
-        const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+        const res = await fetchPublic(`${baseUrl}/api/v1/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

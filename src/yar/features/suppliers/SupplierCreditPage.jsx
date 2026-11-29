@@ -8,6 +8,7 @@ import { can } from '../../auth/access';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { TableSkeleton, DetailSkeleton } from '../../components/ui/Skeleton';
 
 const labels = {
@@ -64,7 +65,7 @@ export function SupplierCreditPage({
     } catch (err) {
       if (isActive()) {
         console.error('Failed to load suppliers:', err);
-        setError(err.message || 'تعذر تحميل أرصدة الموردين من الخادم.');
+        setError(getApiErrorMessage(err, undefined, 'تعذر تحميل أرصدة الموردين من الخادم.'));
       }
     } finally {
       if (isActive()) {

@@ -44,6 +44,7 @@ export default function UsersPage() {
   const [status, setStatus] = useState('all');
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
+  const [countryCode, setCountryCode] = useState('+964');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
@@ -101,6 +102,7 @@ export default function UsersPage() {
     setError('');
     setPassword('');
     setConfirm('');
+    setCountryCode('+964');
     setForm(
       user || {
         name: '',
@@ -141,10 +143,14 @@ export default function UsersPage() {
             });
           } else {
             // API 093 | POST /api/v1/admin/users
-            const phone = String(form.phoneE164 || form.phone || '').trim();
-            if (!phone) {
+            const rawPhone = String(form.phoneE164 || form.phone || '').trim();
+            if (!rawPhone) {
               throw new Error(t('أدخل رقم الهاتف.', 'Enter mobile number.'));
             }
+            const cleaned = rawPhone.replace(/[\s-]/g, '');
+            const phone = cleaned.startsWith('+')
+              ? cleaned
+              : `${countryCode}${cleaned.replace(/^0+/, '')}`;
             if (password !== confirm) {
               throw new Error(t('كلمتا المرور غير متطابقتين.', 'Passwords must match.'));
             }
@@ -517,6 +523,8 @@ export default function UsersPage() {
                             <span className="required-mark">*</span>
                           </>
                         }
+                        country={countryCode}
+                        onCountryChange={setCountryCode}
                         value={form.phoneE164 || form.phone || ''}
                         onChange={e => setForm({ ...form, phoneE164: e.target.value, phone: e.target.value })}
                       />

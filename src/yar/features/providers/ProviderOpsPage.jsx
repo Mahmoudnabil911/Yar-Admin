@@ -8,7 +8,7 @@ import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsStorage } from '../../services/storage/operationsStorage';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
-import { isAuthenticated } from '../../services/api/authApi';
+import { isAuthenticated, getApiErrorMessage } from '../../services/api/authApi';
 import { suppliersApi } from '../../services/api/suppliersApi';
 import { flightsApi } from '../../services/api/flightsApi';
 import { bookingsApi } from '../../services/api/bookingsApi';
@@ -243,7 +243,7 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
         addLog(id, 'toggle', 'updated', `${next ? 'تفعيل' : 'إيقاف'} تشغيل ${p?.name || id} على الخادم.`);
         toast(next ? 'فُعّل تشغيل المزوّد على الخادم.' : 'أُوقف تشغيل المزوّد على الخادم.');
       } catch (err) {
-        toast(err.message || 'تعذر تحديث حالة التشغيل على الخادم.');
+        toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة التشغيل على الخادم.'));
       }
       return;
     }
@@ -362,8 +362,9 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
           addLog(p.id, 'test', res, msg);
           toast(msg);
         } catch (err) {
-          addLog(p.id, 'test', 'offline', `تعذر فحص حالة الربط من الخادم: ${err.message}`);
-          toast(err.message || 'تعذر فحص الاتصال بالخادم.');
+          const msg = getApiErrorMessage(err, undefined, 'تعذر فحص الاتصال بالخادم.');
+          addLog(p.id, 'test', 'offline', `تعذر فحص حالة الربط من الخادم: ${msg}`);
+          toast(msg);
         }
         return;
       }

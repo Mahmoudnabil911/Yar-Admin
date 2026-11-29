@@ -3,6 +3,7 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 
 export function ManagePackageOptionsModal({
@@ -39,7 +40,7 @@ export function ManagePackageOptionsModal({
       );
       setOptions(pkgOptions);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'فشل تحميل خيارات الباقة.');
+      setErrorMsg(getApiErrorMessage(err, undefined, 'فشل تحميل خيارات الباقة.'));
     } finally {
       setIsLoading(false);
     }
@@ -79,7 +80,7 @@ export function ManagePackageOptionsModal({
       await loadOptions();
       await onUpdated?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'فشل حفظ الفئة على السيرفر.');
+      toast(getApiErrorMessage(err, undefined, 'فشل حفظ الفئة على السيرفر.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -94,7 +95,7 @@ export function ManagePackageOptionsModal({
       await loadOptions();
       await onUpdated?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تحديث حالة الفئة.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة الفئة.'));
     }
   };
 

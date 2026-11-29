@@ -3,6 +3,7 @@ import { Icon } from '../../components/ui/Icon';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { AddSupplierModal } from '../suppliers/AddSupplierModal';
 import { can } from '../../auth/access';
 import { TableSkeleton } from '../../components/ui/Skeleton';
@@ -38,7 +39,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
         const fallback = await suppliersApi.getSuppliers();
         setSuppliers(fallback.items || []);
       } catch (err2) {
-        setError(err.message || 'تعذر تحميل قائمة المزوّدين من الخادم.');
+        setError(getApiErrorMessage(err2, undefined, 'تعذر تحميل قائمة المزوّدين من الخادم.'));
       }
     } finally {
       setLoading(false);

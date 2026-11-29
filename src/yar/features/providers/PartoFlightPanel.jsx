@@ -5,6 +5,7 @@ import {
 } from '../../integrations/partocrs';
 import { isAuthenticated } from '../../services/api/authApi';
 import { flightsApi } from '../../services/api/flightsApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { NumberInput } from '../../components/ui/NumberInput';
 
 const STATUS_AR = {
@@ -83,7 +84,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
       setSearchId(res.data?.SearchId ?? null);
       setResults(res.data?.PricedItineraries || []);
     } catch (err) {
-      setError(err.message || 'تعذر تنفيذ البحث عن الرحلات.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر تنفيذ البحث عن الرحلات.'));
     } finally {
       setBusy(false);
     }
@@ -99,7 +100,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
       push('AirRules', r); push('AirBaggages', b);
       setRules({ rules: r.data?.FareRules || [], baggage: b.data?.BaggageInfoes || [] });
     } catch (err) {
-      setError(err.message || 'تعذر جلب القواعد والأمتعة.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر جلب القواعد والأمتعة.'));
     }
   };
 
@@ -112,7 +113,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
       const after = total(res.data.PricedItinerary);
       setReval({ before, after, changed: priceChanged(before, after) });
     } catch (err) {
-      setError(err.message || 'تعذر إعادة التحقق من السعر.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر إعادة التحقق من السعر.'));
     }
   };
 
@@ -135,7 +136,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
       if (!res.data?.Success) return setError(res.data?.Error?.Message || 'Booking failed');
       setBooking({ UniqueId: res.data.UniqueId, ClientUniqueId: null, Status: res.data.Status, TktTimeLimit: res.data.TktTimeLimit, warnings: res.data.WarningMessage || [] });
     } catch (err) {
-      setError(err.message || 'تعذر إنشاء الحجز.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر إنشاء الحجز.'));
     }
   };
 
@@ -146,7 +147,7 @@ export default function PartoFlightPanel({ flightStatus: propFlightStatus = null
       if (res.data?.Success === false) setError(res.data?.Error?.Message || `${name} failed`); else setError('');
       after?.(res.data);
     } catch (err) {
-      setError(err.message || `${name} failed`);
+      setError(getApiErrorMessage(err, undefined, `${name} failed`));
     }
   };
   const refresh = () => op('AirBookingData', { UniqueId: booking.UniqueId }, d => setBooking(b => ({ ...b, Status: d.Status ?? b.Status, ClientUniqueId: d.ClientUniqueId ?? b.ClientUniqueId })));

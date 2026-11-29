@@ -3,6 +3,7 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 
 export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null, onSaved }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
@@ -96,8 +97,7 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       }
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ الباقة على الخادم.';
-      setErrorMsg(msg);
+      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء حفظ الباقة على الخادم.'));
     } finally {
       setIsSubmitting(false);
     }

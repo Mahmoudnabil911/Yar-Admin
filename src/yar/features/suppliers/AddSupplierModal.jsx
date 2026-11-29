@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { suppliersApi } from '../../services/api/suppliersApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 
@@ -56,7 +57,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
       onCreated?.(res);
       onClose();
     } catch (err) {
-      setErrorMsg(err.message || 'تعذر إنشاء المورّد على الخادم.');
+      setErrorMsg(getApiErrorMessage(err, undefined, 'تعذر إنشاء المورّد على الخادم.'));
     } finally {
       setSubmitting(false);
     }

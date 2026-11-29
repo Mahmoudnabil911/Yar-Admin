@@ -5,6 +5,7 @@ import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
 import { isAuthenticated } from '../../services/api/authApi';
 import { appContentApi } from '../../services/api/appContentApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 
 const HERO = '/assets/content/tehran-airplane-window-v2.png';
 const targets = {
@@ -104,7 +105,7 @@ export default function ContentEditorDrawer({
     try {
       await onSave(formData, publish);
     } catch (err) {
-      setError(err.message || 'تعذر حفظ المحتوى.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر حفظ المحتوى.'));
     }
   };
 
@@ -125,7 +126,7 @@ export default function ContentEditorDrawer({
         setRemoteMedia((prev) => [uploaded, ...prev]);
       }
     } catch (err) {
-      setError(err.message || 'تعذر رفع الصورة إلى الخادم.');
+      setError(getApiErrorMessage(err, undefined, 'تعذر رفع الصورة إلى الخادم.'));
     } finally {
       setUploadingImage(false);
       e.target.value = '';

@@ -3,6 +3,7 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { DetailSkeleton } from '../../components/ui/Skeleton';
 
 export function ManageRoomsModal({
@@ -131,7 +132,7 @@ export function ManageRoomsModal({
       await loadData();
       onUpdated?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تغيير حالة الغرفة.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تغيير حالة الغرفة.'));
     }
   };
 
@@ -143,7 +144,7 @@ export function ManageRoomsModal({
       await loadData();
       onUpdated?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تغيير حالة السعر.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تغيير حالة السعر.'));
     }
   };
 

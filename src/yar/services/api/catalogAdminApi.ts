@@ -13,7 +13,7 @@
  * - GET  /api/v1/admin/users           (API 092 | عرض حسابات النظام والعملاء)
  */
 
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
 
 export interface AdminHotelItem {
   id: number;
@@ -119,25 +119,7 @@ export interface AdminUserItem {
 }
 
 async function handleResponse<T>(res: Response, fallbackMsg: string): Promise<T> {
-  if (!res.ok && (res.status === 502 || res.status === 504)) {
-    throw new ApiAuthError('الخادم غير متاح حالياً.', 'Server unavailable.', 'bad_gateway', res.status);
-  }
-  if (!res.ok && res.status === 503) {
-    throw new ApiAuthError('الخدمة مشغولة حالياً، يرجى المحاولة بعد قليل.', 'Service temporarily unavailable.', 'service_unavailable', res.status);
-  }
-  let json: any;
-  try {
-    json = await res.json();
-  } catch {
-    throw new ApiAuthError('تعذر معالجة استجابة الخادم.', 'Could not parse server response.', 'parse_error', res.status);
-  }
-  if (!res.ok || !json?.success) {
-    const code = json?.error?.code || `http_${res.status}`;
-    const ar = json?.message?.ar || fallbackMsg;
-    const en = json?.message?.en || fallbackMsg;
-    throw new ApiAuthError(ar, en, code, res.status);
-  }
-  return json.data as T;
+  return parseApiResponse<T>(res, fallbackMsg);
 }
 
 interface CachedItem<T> {

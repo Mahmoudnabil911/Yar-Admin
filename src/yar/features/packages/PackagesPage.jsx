@@ -11,6 +11,7 @@ import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { getApiErrorMessage } from '../../services/api/authApi';
 import { CardsGridSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import CatalogEditor from '../catalog/CatalogEditor';
@@ -283,7 +284,7 @@ export function PackagesPage({
       );
       await fetchLivePackages();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تحديث حالة النشر.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشر.'));
     }
   };
 
@@ -294,7 +295,7 @@ export function PackagesPage({
       toast(nextActive ? `تم تفعيل باقة «${pkg.name}».` : `تم تعطيل باقة «${pkg.name}».`);
       await fetchLivePackages();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'تعذر تحديث حالة النشاط.');
+      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشاط.'));
     }
   };
 

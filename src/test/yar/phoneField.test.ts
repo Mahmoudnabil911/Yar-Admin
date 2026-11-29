@@ -3,26 +3,10 @@ import { COUNTRIES, findCountry, filterCountries } from '@/yar/accounts/countrie
 import { formatInternationalPhone } from '@/yar/auth/LoginScreen';
 
 describe('Country code and flag registry', () => {
-  it('places Iraq (+964) as the first and primary priority', () => {
-    expect(COUNTRIES[0].iso).toBe('IQ');
-    expect(COUNTRIES[0].code).toBe('+964');
-  });
-
-  it('places GCC countries immediately after Iraq', () => {
-    const gccCodes = ['SA', 'AE', 'KW', 'QA', 'BH', 'OM'];
-    const firstGcc = COUNTRIES.slice(1, 7).map(c => c.iso);
-    expect(firstGcc).toEqual(gccCodes);
-  });
-
-  it('places Egypt (+20) as the third priority after GCC', () => {
-    expect(COUNTRIES[7].iso).toBe('EG');
-    expect(COUNTRIES[7].code).toBe('+20');
-  });
-
-  it('includes Palestine (+970) in regional countries', () => {
-    const palestine = COUNTRIES.find(c => c.iso === 'PS');
-    expect(palestine).toBeDefined();
-    expect(palestine?.code).toBe('+970');
+  it('only includes Iraq (+964) and Iran (+98)', () => {
+    expect(COUNTRIES).toHaveLength(2);
+    expect(COUNTRIES.map(c => c.iso)).toEqual(['IQ', 'IR']);
+    expect(COUNTRIES.map(c => c.code)).toEqual(['+964', '+98']);
   });
 
   it('MUST NOT include Israel (IL / +972) anywhere in the list', () => {
@@ -36,8 +20,8 @@ describe('Country code and flag registry', () => {
   });
 
   it('finds country correctly by code or ISO, defaulting to Iraq', () => {
-    expect(findCountry('+966').iso).toBe('SA');
-    expect(findCountry('EG').code).toBe('+20');
+    expect(findCountry('+98').iso).toBe('IR');
+    expect(findCountry('IR').code).toBe('+98');
     expect(findCountry('').iso).toBe('IQ');
     expect(findCountry(null).iso).toBe('IQ');
   });
@@ -49,24 +33,24 @@ describe('Country code and flag registry', () => {
     const withoutPlus = filterCountries('964');
     expect(withoutPlus.map(c => c.iso)).toContain('IQ');
 
-    const egyptByCode = filterCountries('20');
-    expect(egyptByCode.map(c => c.iso)).toContain('EG');
+    const iranByCode = filterCountries('98');
+    expect(iranByCode.map(c => c.iso)).toContain('IR');
   });
 
   it('filters countries by Arabic and English names', () => {
     const iraqAr = filterCountries('عراق');
     expect(iraqAr.map(c => c.iso)).toContain('IQ');
 
-    const saudiAr = filterCountries('سعودية');
-    expect(saudiAr.map(c => c.iso)).toContain('SA');
+    const iranAr = filterCountries('إيران');
+    expect(iranAr.map(c => c.iso)).toContain('IR');
 
-    const egyptEn = filterCountries('egypt');
-    expect(egyptEn.map(c => c.iso)).toContain('EG');
+    const iranEn = filterCountries('iran');
+    expect(iranEn.map(c => c.iso)).toContain('IR');
   });
 
   it('filters countries by ISO code', () => {
-    const jordan = filterCountries('JO');
-    expect(jordan.map(c => c.iso)).toContain('JO');
+    const iran = filterCountries('IR');
+    expect(iran.map(c => c.iso)).toContain('IR');
   });
 
   it('never returns Israel when searching', () => {
