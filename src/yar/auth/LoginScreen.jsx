@@ -415,6 +415,7 @@ export default function LoginScreen({ initialMode }) {
             <Button
               variant="link"
               type="button"
+              style={{ color: 'var(--ink)' }}
               onClick={() => {
                 resetState();
                 setMode('register');
@@ -428,6 +429,7 @@ export default function LoginScreen({ initialMode }) {
             <Button
               variant="link"
               type="button"
+              style={{ color: 'var(--ink)' }}
               onClick={() => {
                 resetState();
                 setMode('forgot');
@@ -442,6 +444,7 @@ export default function LoginScreen({ initialMode }) {
           <Button
             variant="link"
             type="button"
+            style={{ color: 'var(--ink)' }}
             onClick={() => {
               resetState();
               setMode('login');
