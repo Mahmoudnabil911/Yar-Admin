@@ -43,10 +43,10 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   const [flightStatus, setFlightStatus] = useState(null);
   const [togglingProviderId, setTogglingProviderId] = useState(null);
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (force = false) => {
     setBookingsLoading(true);
     try {
-      const result = await bookingsApi.listBookings({ limit: 100 });
+      const result = await bookingsApi.listBookings({ limit: 100 }, force);
       setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
       setLastUpdatedAt(new Date());
     } catch {
@@ -79,7 +79,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   }, [hasAuth]);
 
   const handleRefreshOverview = useCallback(() => {
-    loadBookings();
+    loadBookings(true);
     if (hasAuth) loadProviders();
   }, [loadBookings, loadProviders, hasAuth]);
 

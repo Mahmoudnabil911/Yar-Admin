@@ -397,7 +397,7 @@ export function BookingsPage({
 
         {/* Table */}
         <div className="table-scroll">
-          {isSyncing && backendItems === null ? (
+          {isSyncing ? (
             <TableSkeleton
               tableClassName="ops-table"
               headers={['الطلب / العميل', 'الخدمة / المسار', 'تاريخ الإنشاء', 'المبلغ', 'المسؤول / المزوّد', 'الحالة', 'الإجراء']}
