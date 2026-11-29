@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { COUNTRIES, findCountry, filterCountries } from '@/yar/accounts/countries';
+import { normalizePhone } from '@/yar/accounts/phone';
 import { formatInternationalPhone } from '@/yar/auth/LoginScreen';
 
 describe('Country code and flag registry', () => {
@@ -69,6 +70,23 @@ describe('Country code and flag registry', () => {
       expect(formatInternationalPhone('+964', '0783 140 0500')).toBe('+9647831400500');
       expect(formatInternationalPhone('+964', '+9647831400500')).toBe('+9647831400500');
       expect(formatInternationalPhone('+20', '+20 1027197422')).toBe('+201027197422');
+    });
+  });
+
+  describe('normalizePhone for Iraq (+964) and Iran (+98)', () => {
+    it('validates Iraqi mobile numbers (10 digits starting 73-79, or 11 with leading 0)', () => {
+      expect(normalizePhone('0783 140 0500', '+964')).toBe('+9647831400500');
+      expect(normalizePhone('7831400500', '+964')).toBe('+9647831400500');
+      expect(() => normalizePhone('07123456789', '+964')).toThrow();
+      expect(() => normalizePhone('0783140050', '+964')).toThrow();
+    });
+
+    it('validates Iranian mobile numbers (10 digits starting 9, or 11 with leading 0)', () => {
+      expect(normalizePhone('0912 345 6789', '+98')).toBe('+989123456789');
+      expect(normalizePhone('9123456789', '+98')).toBe('+989123456789');
+      expect(normalizePhone('989123456789', '+98')).toBe('+989123456789');
+      expect(() => normalizePhone('08123456789', '+98')).toThrow();
+      expect(() => normalizePhone('0912345678', '+98')).toThrow();
     });
   });
 });

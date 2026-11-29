@@ -147,7 +147,7 @@ export default function PhoneField({
           type="tel"
           inputMode="tel"
           autoComplete={autoComplete}
-          maxLength={30}
+          maxLength={16}
           placeholder={placeholder || current.placeholder || '783 140 0500'}
           value={value || ''}
           onChange={onChange}
