@@ -104,37 +104,43 @@ export function ToursPage({
   const [tours, setTours] = useState([]);
   const [providers, setProviders] = useState([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   // -------------------------------------------------------------------------
   // Fetch live data
   // -------------------------------------------------------------------------
   const fetchToursData = useCallback(async (force = false) => {
     if (!isAuthenticated()) return;
-    const [servicesRes, suppliersRes] = await Promise.all([
-      catalogAdminApi.getServices(force),
-      suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
-    ]);
+    setIsLoading(true);
+    try {
+      const [servicesRes, suppliersRes] = await Promise.all([
+        catalogAdminApi.getServices(force),
+        suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
+      ]);
 
-    const allServices = Array.isArray(servicesRes?.items)
-      ? servicesRes.items
-      : [];
-    const tourServices = allServices.filter(
-      (s) => s.service_type === 'tour'
-    );
-    setTours(tourServices.map((s) => mapTourRecord(s)));
+      const allServices = Array.isArray(servicesRes?.items)
+        ? servicesRes.items
+        : [];
+      const tourServices = allServices.filter(
+        (s) => s.service_type === 'tour'
+      );
+      setTours(tourServices.map((s) => mapTourRecord(s)));
 
-    const supplierItems = Array.isArray(suppliersRes?.items)
-      ? suppliersRes.items
-      : [];
-    setProviders(
-      supplierItems.map((sup) => ({
-        id: String(sup.id),
-        name: sup.name || `مورد #${sup.id}`,
-        serviceType: 'tour',
-        status: sup.active === false ? 'archived' : 'published',
-      }))
-    );
-    setHasLoaded(true);
+      const supplierItems = Array.isArray(suppliersRes?.items)
+        ? suppliersRes.items
+        : [];
+      setProviders(
+        supplierItems.map((sup) => ({
+          id: String(sup.id),
+          name: sup.name || `مورد #${sup.id}`,
+          serviceType: 'tour',
+          status: sup.active === false ? 'archived' : 'published',
+        }))
+      );
+      setHasLoaded(true);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -368,8 +374,13 @@ export function ToursPage({
       externalRecords={hasLoaded ? tours : []}
       externalProviders={providers}
       onArchiveRecord={handleArchiveTour}
+      onRefresh={() =>
+        fetchToursData(true).catch((err) => {
+          toast.showToast(err?.ar || err?.message || 'تعذر تحديث بيانات الجولات من الخادم.');
+        })
+      }
       syncNote="متصل بالخادم · بيانات حية"
-      loading={hasAuth && !hasLoaded}
+      loading={isLoading || (hasAuth && !hasLoaded)}
     />
   );
 }

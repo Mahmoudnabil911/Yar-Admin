@@ -54,21 +54,22 @@ export function SupplierCreditPage({
   const [drawerBalance, setDrawerBalance] = useState(0);
 
   // Load suppliers from API 065
-  const loadSuppliers = useCallback(async (isActive = () => true) => {
+  const loadSuppliers = useCallback(async (isActive) => {
+    const stillActive = () => (typeof isActive === 'function' ? isActive() : true);
     setLoading(true);
     setError(null);
     try {
       const res = await suppliersApi.getSuppliers();
-      if (isActive()) {
+      if (stillActive()) {
         setLiveSuppliers(res.items || []);
       }
     } catch (err) {
-      if (isActive()) {
+      if (stillActive()) {
         console.error('Failed to load suppliers:', err);
         setError(getApiErrorMessage(err, undefined, 'تعذر تحميل أرصدة الموردين من الخادم.'));
       }
     } finally {
-      if (isActive()) {
+      if (stillActive()) {
         setLoading(false);
       }
     }
@@ -258,14 +259,14 @@ export function SupplierCreditPage({
           <button
             type="button"
             className="button secondary"
-            onClick={loadSuppliers}
+            onClick={() => loadSuppliers()}
             title="تحديث البيانات من الخادم"
             disabled={loading}
           >
-            <i data-icon="refresh">
+            <i data-icon="refresh" className={loading ? 'animate-spin' : undefined}>
               <Icon name="refresh" />
             </i>
-            تحديث
+            {loading ? 'جاري التحميل...' : 'تحديث'}
           </button>
           {canTopUp && (
             <button

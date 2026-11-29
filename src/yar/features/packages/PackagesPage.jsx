@@ -321,7 +321,7 @@ export function PackagesPage({
             disabled={isLoading}
             title="تحديث البيانات من السيرفر"
           >
-            <i>
+            <i className={isLoading ? 'animate-spin' : undefined}>
               <Icon name="refresh" />
             </i>
             {isLoading ? 'جاري التحميل...' : 'تحديث'}
@@ -407,7 +407,7 @@ export function PackagesPage({
       )}
 
       {/* Live Packages Grid */}
-      {isLoading && packages.length === 0 ? (
+      {isLoading ? (
         <CardsGridSkeleton count={6} minCardWidth={320} cardHeight={210} />
       ) : filteredPackages.length === 0 ? (
         <div

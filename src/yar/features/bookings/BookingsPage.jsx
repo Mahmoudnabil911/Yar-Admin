@@ -277,7 +277,7 @@ export function BookingsPage({
               disabled={isSyncing}
               title="مزامنة مع خادم Odoo"
             >
-              <i data-icon="refresh"><Icon name="refresh" /></i>
+              <i data-icon="refresh" className={isSyncing ? 'animate-spin' : undefined}><Icon name="refresh" /></i>
               {isSyncing ? 'جاري المزامنة...' : 'تحديث'}
             </button>
             <button

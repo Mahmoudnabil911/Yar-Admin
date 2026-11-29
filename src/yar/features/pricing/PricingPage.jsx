@@ -324,10 +324,26 @@ export default function PricingPage() {
           </h1>
           <p>نظّم هامش الربح والعروض حسب الخدمة والمزوّد، وراجع أثرها على السعر قبل اعتمادها في عملك.</p>
         </div>
-        <span className="pr-local-badge">
-          <span className="tiny-dot green" />
-          {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محاكاة محفوظة في هذا المتصفح'}
-        </span>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          {hasAuth && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={loadBackendData}
+              disabled={loading}
+              title="تحديث البيانات من السيرفر"
+            >
+              <i className={loading ? 'animate-spin' : undefined}>
+                <Icon name="refresh" />
+              </i>
+              {loading ? 'جاري التحميل...' : 'تحديث'}
+            </button>
+          )}
+          <span className="pr-local-badge">
+            <span className="tiny-dot green" />
+            {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محاكاة محفوظة في هذا المتصفح'}
+          </span>
+        </div>
       </div>
 
       <div className="pr-layout">

@@ -303,7 +303,7 @@ export function HotelsPage({
             disabled={isLoading}
             title="تحديث البيانات من السيرفر"
           >
-            <i>
+            <i className={isLoading ? 'animate-spin' : undefined}>
               <Icon name="refresh" />
             </i>
             {isLoading ? 'جاري التحميل...' : 'تحديث'}
@@ -475,7 +475,7 @@ export function HotelsPage({
 
         {/* Hotels Table */}
         <div className="table-scroll">
-          {isLoading && hotels.length === 0 ? (
+          {isLoading ? (
             <TableSkeleton
               tableClassName="catalog-table"
               headers={['الفندق', 'المدينة', 'التصنيف', 'الغرف والخيارات', 'أنظمة الوجبات', 'تبدأ من', 'الدخول / الخروج', 'الحالة', 'الإجراءات']}

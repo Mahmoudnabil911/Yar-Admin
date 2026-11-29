@@ -55,13 +55,14 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
   const unavailable = t('تعذر معالجة الطلب حالياً. يرجى المحاولة مرة أخرى.', 'Unable to process request. Please try again.');
   const text = (r, key) => (lang === 'en' ? (r[key + 'En'] || r[key] || '') : (r[key] || ''));
 
-  async function load(isActive = () => true) {
+  async function load(isActive) {
+    const stillActive = () => (typeof isActive === 'function' ? isActive() : true);
     setLoading(true);
     setError('');
     try {
       assertCan('inquiry.view');
       const res = await inboxApi.getInquiries();
-      if (!isActive()) return;
+      if (!stillActive()) return;
       const rawItems = res?.items || [];
       const next = rawItems.map((r) => {
         const cName = r.customer_name || r.name || r.customer || (r.id ? `عميل #${r.id}` : 'عميل');
@@ -97,15 +98,15 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
         };
       });
 
-      if (!isActive()) return;
+      if (!stillActive()) return;
       setRows(next);
       setSelected((curr) => (next.some(item => String(item.id) === String(curr)) ? curr : (next[0]?.id || null)));
     } catch (err) {
-      if (!isActive()) return;
+      if (!stillActive()) return;
       console.error('Failed to load inquiries:', err);
       setError(err?.ar || err?.message || unavailable);
     } finally {
-      if (isActive()) setLoading(false);
+      if (stillActive()) setLoading(false);
     }
   }
 
@@ -182,8 +183,9 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
             </span>
           </h1>
         </div>
-        <Button variant="outline" size="icon" aria-label={t('تحديث', 'Refresh')} onClick={load} disabled={loading}>
+        <Button variant="outline" aria-label={t('تحديث', 'Refresh')} onClick={() => load()} disabled={loading}>
           <RefreshCw className={loading ? 'animate-spin' : ''} />
+          {loading ? t('جاري التحميل...', 'Loading...') : t('تحديث', 'Refresh')}
         </Button>
       </header>
 

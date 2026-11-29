@@ -283,12 +283,13 @@ export default function UsersPage() {
               variant="outline"
               size="icon"
               title={t('تحديث', 'Refresh')}
+              disabled={loadingUsers}
               onClick={() => {
                 setQuery('');
                 if (hasAuth) loadBackendUsers();
               }}
             >
-              <RefreshCw />
+              <RefreshCw className={loadingUsers ? 'animate-spin' : ''} />
             </Button>
           </div>
 

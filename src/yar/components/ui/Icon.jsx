@@ -1,8 +1,16 @@
 import React from 'react';
+import { RefreshCw } from 'lucide-react';
 import { YAR_ICONS, EXTRA_ICONS } from '../../assets/icons';
 
 export function Icon({ name, style, className }) {
   if (!name) return null;
+  if (name === 'refresh') {
+    return (
+      <i aria-hidden="true" className={className} style={{ display: 'inline-flex', fontStyle: 'normal', flexShrink: 0, ...style }}>
+        <RefreshCw size={18} strokeWidth={1.75} style={{ fill: 'none', stroke: 'currentColor' }} aria-hidden="true" />
+      </i>
+    );
+  }
   const phosphorPath = YAR_ICONS[name]?.regular;
 
   const svg = phosphorPath ? (

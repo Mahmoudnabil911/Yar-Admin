@@ -211,8 +211,8 @@ export default function AudiencePage() {
                 <h2>مستخدمو لوحة التحكم</h2>
                 <p>حسابات المديرين وموظفي الحجوزات المصرح لهم بالدخول إلى لوحة الإدارة.</p>
               </div>
-              <button className="button secondary" type="button" onClick={loadData}>
-                <Icon name="layers" /> تحديث
+              <button className="button secondary" type="button" onClick={loadData} disabled={loading}>
+                <i className={loading ? 'animate-spin' : undefined}><Icon name="refresh" /></i> {loading ? 'جاري التحميل...' : 'تحديث'}
               </button>
             </div>
 
@@ -376,8 +376,8 @@ export default function AudiencePage() {
                 <h2>عملاء ومستخدمو التطبيق</h2>
                 <p>قائمة عملاء ومستخدمي تطبيق المسافر المسجلين وسجل حجوزاتهم.</p>
               </div>
-              <button className="button secondary" type="button" onClick={loadData}>
-                <Icon name="layers" /> تحديث
+              <button className="button secondary" type="button" onClick={loadData} disabled={loading}>
+                <i className={loading ? 'animate-spin' : undefined}><Icon name="refresh" /></i> {loading ? 'جاري التحميل...' : 'تحديث'}
               </button>
             </div>
 

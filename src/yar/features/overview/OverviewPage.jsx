@@ -1,6 +1,6 @@
 import { uiLocale } from '../../i18n/prefs';
 import OverviewWidget from '../../inbox/OverviewWidget';
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Skeleton, TableSkeleton, ListRowsSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
@@ -43,66 +43,64 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   const [flightStatus, setFlightStatus] = useState(null);
   const [togglingProviderId, setTogglingProviderId] = useState(null);
 
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      bookingsApi
-        .listBookings({ limit: 100 })
-        .then((result) => {
-          if (active) {
-            setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
-            setLastUpdatedAt(new Date());
-          }
-        })
-        .catch(() => {
-          if (active) setBookings([]);
-        })
-        .finally(() => {
-          if (active) setBookingsLoading(false);
-        });
-    load();
-    const handleLoaded = (event) => {
-      if (active && Array.isArray(event.detail)) {
-        setBookings(event.detail);
-      }
-    };
-    window.addEventListener('yar:bookings-updated', load);
-    window.addEventListener('yar:bookings-loaded', handleLoaded);
-    return () => {
-      active = false;
-      window.removeEventListener('yar:bookings-updated', load);
-      window.removeEventListener('yar:bookings-loaded', handleLoaded);
-    };
+  const loadBookings = useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      const result = await bookingsApi.listBookings({ limit: 100 });
+      setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
+      setLastUpdatedAt(new Date());
+    } catch {
+      setBookings([]);
+    } finally {
+      setBookingsLoading(false);
+    }
   }, []);
 
-  useEffect(() => {
+  const loadProviders = useCallback(async () => {
     if (!hasAuth) {
       setProviders([]);
       setProvidersLoading(false);
-      return undefined;
+      return;
     }
-    let active = true;
     setProvidersLoading(true);
-    Promise.all([
-      suppliersApi.listAdminSuppliers().catch(() => suppliersApi.getSuppliers()),
-      flightsApi.getFlightStatus().catch(() => null),
-    ])
-      .then(([supRes, statusRes]) => {
-        if (!active) return;
-        const items = Array.isArray(supRes?.items) ? supRes.items : [];
-        setProviders(items);
-        if (statusRes) setFlightStatus(statusRes);
-      })
-      .catch(() => {
-        if (active) setProviders([]);
-      })
-      .finally(() => {
-        if (active) setProvidersLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    try {
+      const [supRes, statusRes] = await Promise.all([
+        suppliersApi.listAdminSuppliers().catch(() => suppliersApi.getSuppliers()),
+        flightsApi.getFlightStatus().catch(() => null),
+      ]);
+      const items = Array.isArray(supRes?.items) ? supRes.items : [];
+      setProviders(items);
+      if (statusRes) setFlightStatus(statusRes);
+    } catch {
+      setProviders([]);
+    } finally {
+      setProvidersLoading(false);
+    }
   }, [hasAuth]);
+
+  const handleRefreshOverview = useCallback(() => {
+    loadBookings();
+    if (hasAuth) loadProviders();
+  }, [loadBookings, loadProviders, hasAuth]);
+
+  useEffect(() => {
+    loadBookings();
+    const handleLoaded = (event) => {
+      if (Array.isArray(event.detail)) {
+        setBookings(event.detail);
+      }
+    };
+    window.addEventListener('yar:bookings-updated', loadBookings);
+    window.addEventListener('yar:bookings-loaded', handleLoaded);
+    return () => {
+      window.removeEventListener('yar:bookings-updated', loadBookings);
+      window.removeEventListener('yar:bookings-loaded', handleLoaded);
+    };
+  }, [loadBookings]);
+
+  useEffect(() => {
+    loadProviders();
+  }, [loadProviders]);
 
   // Close menus on click outside
   useEffect(() => {
@@ -363,6 +361,18 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           <p>كل ما تحتاجه لإدارة رحلات اليوم، في مكان واحد.</p>
         </div>
         <div className="heading-actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={handleRefreshOverview}
+            disabled={bookingsLoading || providersLoading}
+            title="تحديث البيانات من السيرفر"
+          >
+            <i data-icon="refresh" className={bookingsLoading || providersLoading ? 'animate-spin' : undefined}>
+              <Icon name="refresh" />
+            </i>
+            {bookingsLoading || providersLoading ? 'جاري التحميل...' : 'تحديث'}
+          </button>
           <div className="pop-anchor" style={{ position: 'relative' }} ref={periodBtnRef}>
             <button
               type="button"
@@ -801,7 +811,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           )}
 
           <div className="table-scroll">
-            {bookingsLoading && bookings.length === 0 ? (
+            {bookingsLoading ? (
               <TableSkeleton
                 tableClassName=""
                 headers={['الحجز / العميل', 'الخدمة والوجهة', 'المبلغ', 'الدفع', 'الحالة', '']}

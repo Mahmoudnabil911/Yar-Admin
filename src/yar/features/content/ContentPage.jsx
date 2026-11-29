@@ -470,10 +470,26 @@ export default function ContentPage() {
               : 'حرّر المحتوى واحتفظ بمسوداتك، ثم انشر النسخة التي تريد إظهارها في المعاينة المحلية.'}
           </p>
         </div>
-        <span className="cms-local-badge">
-          <span className="tiny-dot green" />
-          {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محفوظ في هذا المتصفح'}
-        </span>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          {hasAuth && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={loadBackendData}
+              disabled={loading}
+              title="تحديث البيانات من السيرفر"
+            >
+              <i className={loading ? 'animate-spin' : undefined}>
+                <Icon name="refresh" />
+              </i>
+              {loading ? 'جاري التحميل...' : 'تحديث'}
+            </button>
+          )}
+          <span className="cms-local-badge">
+            <span className="tiny-dot green" />
+            {hasAuth ? 'متصل بالخادم · بيانات حية' : 'محفوظ في هذا المتصفح'}
+          </span>
+        </div>
       </div>
 
       {!hasAuth && contentStorage.notice && (

@@ -86,10 +86,10 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
             title="تحديث القائمة من الخادم"
             disabled={loading}
           >
-            <i data-icon="refresh">
+            <i data-icon="refresh" className={loading ? 'animate-spin' : undefined}>
               <Icon name="refresh" />
             </i>
-            تحديث
+            {loading ? 'جاري التحميل...' : 'تحديث'}
           </button>
           {canEdit && (
             <button

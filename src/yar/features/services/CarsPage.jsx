@@ -66,30 +66,36 @@ export function CarsPage({
   const [cars, setCars] = useState([]);
   const [providers, setProviders] = useState([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   const fetchCarsData = useCallback(async (force = false) => {
     if (!isAuthenticated()) return;
-    const [servicesRes, ratesRes, suppliersRes] = await Promise.all([
-      catalogAdminApi.getServices(force),
-      catalogAdminApi.getCarCityRates({ limit: 100, offset: 0 }, force),
-      suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
-    ]);
+    setIsLoading(true);
+    try {
+      const [servicesRes, ratesRes, suppliersRes] = await Promise.all([
+        catalogAdminApi.getServices(force),
+        catalogAdminApi.getCarCityRates({ limit: 100, offset: 0 }, force),
+        suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
+      ]);
 
-    const allServices = Array.isArray(servicesRes?.items) ? servicesRes.items : [];
-    const allRates = Array.isArray(ratesRes?.items) ? ratesRes.items : [];
-    const carServices = allServices.filter((s) => s.service_type === 'car');
-    setCars(carServices.map((s) => mapCarRecord(s, allRates)));
+      const allServices = Array.isArray(servicesRes?.items) ? servicesRes.items : [];
+      const allRates = Array.isArray(ratesRes?.items) ? ratesRes.items : [];
+      const carServices = allServices.filter((s) => s.service_type === 'car');
+      setCars(carServices.map((s) => mapCarRecord(s, allRates)));
 
-    const supplierItems = Array.isArray(suppliersRes?.items) ? suppliersRes.items : [];
-    setProviders(
-      supplierItems.map((sup) => ({
-        id: String(sup.id),
-        name: sup.name || `مورد #${sup.id}`,
-        serviceType: 'transfer',
-        status: sup.active === false ? 'archived' : 'published',
-      }))
-    );
-    setHasLoaded(true);
+      const supplierItems = Array.isArray(suppliersRes?.items) ? suppliersRes.items : [];
+      setProviders(
+        supplierItems.map((sup) => ({
+          id: String(sup.id),
+          name: sup.name || `مورد #${sup.id}`,
+          serviceType: 'transfer',
+          status: sup.active === false ? 'archived' : 'published',
+        }))
+      );
+      setHasLoaded(true);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -320,8 +326,13 @@ export function CarsPage({
       externalRecords={hasLoaded ? cars : []}
       externalProviders={providers}
       onArchiveRecord={handleArchiveCar}
+      onRefresh={() =>
+        fetchCarsData(true).catch((err) => {
+          toast.showToast(err?.ar || err?.message || 'تعذر تحديث بيانات السيارات من الخادم.');
+        })
+      }
       syncNote="متصل بالخادم · بيانات حية"
-      loading={hasAuth && !hasLoaded}
+      loading={isLoading || (hasAuth && !hasLoaded)}
     />
   );
 }

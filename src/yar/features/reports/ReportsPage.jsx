@@ -185,10 +185,10 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
         </div>
         <div className="heading-actions">
           <button type="button" className="quiet-button" onClick={load} disabled={loading}>
-            <i data-icon="refresh">
+            <i data-icon="refresh" className={loading ? 'animate-spin' : undefined}>
               <Icon name="refresh" />
             </i>
-            تحديث
+            {loading ? 'جاري التحميل...' : 'تحديث'}
           </button>
           <button type="button" className="button secondary" onClick={exportCsv}>
             <i data-icon="download">
@@ -409,7 +409,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
               </tr>
             </thead>
             <tbody>
-              {loading && rows.length === 0 ? (
+              {loading ? (
                 <TableRowsSkeleton rows={6} cols={6} />
               ) : (
                 filtered.map(row => (

@@ -431,6 +431,20 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange, onNavigate }
           <h1 id="provider-ops-title" tabIndex={-1}>ربط الطيران وواجهات </h1>
           <p>مراقبة سرعة الاستجابة وتشغيل الاتصال والمزوّد البديل ومحاكاة البحث والحجز والإصدار.</p>
         </div>
+        {hasAuth && (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={loadBackendData}
+            disabled={loading}
+            title="تحديث البيانات من السيرفر"
+          >
+            <i className={loading ? 'animate-spin' : undefined}>
+              <Icon name="refresh" />
+            </i>
+            {loading ? 'جاري التحميل...' : 'تحديث'}
+          </button>
+        )}
       </div>
 
       <p className="ops-notice">

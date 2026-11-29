@@ -17,6 +17,7 @@ export function CatalogListView({
   externalRecords,
   externalProviders,
   onArchiveRecord,
+  onRefresh,
   syncNote,
   loading = false
 }) {
@@ -187,15 +188,31 @@ export function CatalogListView({
           <h1 id="catalog-title" tabIndex={-1}>{config.title}</h1>
           <p>{config.description}</p>
         </div>
-        <button
-          type="button"
-          className="button primary"
-          data-catalog-add
-          onClick={() => onEdit?.('new')}
-        >
-          <i><Icon name="plus" /></i>
-          {config.addLabel}
-        </button>
+        <div style={{ display: 'flex', gap: 10 }}>
+          {onRefresh && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={onRefresh}
+              disabled={loading}
+              title="تحديث البيانات من السيرفر"
+            >
+              <i className={loading ? 'animate-spin' : undefined}>
+                <Icon name="refresh" />
+              </i>
+              {loading ? 'جاري التحميل...' : 'تحديث'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button primary"
+            data-catalog-add
+            onClick={() => onEdit?.('new')}
+          >
+            <i><Icon name="plus" /></i>
+            {config.addLabel}
+          </button>
+        </div>
       </div>
 
       {/* Summary status filter buttons */}
@@ -238,7 +255,7 @@ export function CatalogListView({
         {catalogKey === 'hotels' && <HotelFilters records={records} value={hotelFilters} onChange={v => { setHotelFilters(v); setPage(1); }} />}
 
         <div className="table-scroll">
-          {loading && pageRows.length === 0 ? (
+          {loading ? (
             <table className="catalog-table">
               <thead>
                 <tr>
