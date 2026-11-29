@@ -156,7 +156,7 @@ export function Topbar({
             onClick={() => setShowProfile(s => !s)}
             data-no-translate
           >
-            {session?.name?.slice(0, 2) || '?'}
+            {session?.name?.trim()?.slice(0, 1)?.toUpperCase() || '?'}
           </button>
           {showProfile && (
             <div className="popover top-popover profile-popover" role="menu">
