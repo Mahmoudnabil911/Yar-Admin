@@ -12,42 +12,16 @@ export function BookingsPage({
   searchQuery = '',
   externalQuery,
   onSearchChange,
-  initialBookings = null,
+  initialBookings = null
 }) {
   const toast = useToast();
   const handleCreate = onOpenCreate || onCreateBooking;
   const effectiveSearchQuery = searchQuery || externalQuery || '';
 
-  const [backendItems, setBackendItems] = useState(() =>
-    Array.isArray(initialBookings) && initialBookings.length > 0 ? initialBookings : null,
-  );
+  const [backendItems, setBackendItems] = useState(() => (Array.isArray(initialBookings) && initialBookings.length > 0 ? initialBookings : null));
   const [loadError, setLoadError] = useState('');
-  const providers = useMemo(
-    () => [
-      ...new Map(
-        (backendItems || [])
-          .filter((r) => r.supplier_id != null)
-          .map((r) => [
-            String(r.supplier_id),
-            { id: r.supplier_id, name: r.provider || `#${r.supplier_id}` },
-          ]),
-      ).values(),
-    ],
-    [backendItems],
-  );
-  const staffList = useMemo(
-    () => [
-      ...new Map(
-        (backendItems || [])
-          .filter((r) => r.assignedId != null && r.assignedId !== '')
-          .map((r) => [
-            String(r.assignedId),
-            { id: r.assignedId, name: r.assigned || `#${r.assignedId}` },
-          ]),
-      ).values(),
-    ],
-    [backendItems],
-  );
+  const providers = useMemo(() => [...new Map((backendItems || []).filter(r => r.supplier_id != null).map(r => [String(r.supplier_id), { id: r.supplier_id, name: r.provider || `#${r.supplier_id}` }])).values()], [backendItems]);
+  const staffList = useMemo(() => [...new Map((backendItems || []).filter(r => r.assignedId != null && r.assignedId !== '').map(r => [String(r.assignedId), { id: r.assignedId, name: r.assigned || `#${r.assignedId}` }])).values()], [backendItems]);
 
   const [filters, setFilters] = useState({
     service: 'all',
@@ -57,14 +31,12 @@ export function BookingsPage({
     assignedId: 'all',
     paymentStatus: 'all',
     startDate: '',
-    endDate: '',
+    endDate: ''
   });
 
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const [isSyncing, setIsSyncing] = useState(
-    () => !(Array.isArray(initialBookings) && initialBookings.length > 0),
-  );
+  const [isSyncing, setIsSyncing] = useState(() => !(Array.isArray(initialBookings) && initialBookings.length > 0));
   const transientFailuresRef = useRef(0);
   const retryTimerRef = useRef(null);
 
@@ -82,14 +54,14 @@ export function BookingsPage({
         setLoadError('');
         return true;
       } else {
-        setBackendItems((prev) => (prev && prev.length > 0 ? prev : []));
+        setBackendItems(prev => (prev && prev.length > 0 ? prev : []));
         setLoadError('استجابة الحجوزات غير مكتملة.');
         return false;
       }
     } catch (err) {
       console.warn('Backend bookings fetch:', err);
       setLoadError(err?.ar || err?.message || 'تعذر تحميل الحجوزات.');
-      setBackendItems((prev) => prev || []);
+      setBackendItems(prev => prev || []);
       const transient = err?.status === 502 || err?.status === 504 || err instanceof TypeError;
       if (transient && transientFailuresRef.current < 2) {
         transientFailuresRef.current += 1;
@@ -115,7 +87,7 @@ export function BookingsPage({
 
   useEffect(() => {
     if (Array.isArray(initialBookings) && initialBookings.length > 0) {
-      setBackendItems((prev) => (prev && prev.length > 0 ? prev : initialBookings));
+      setBackendItems(prev => (prev && prev.length > 0 ? prev : initialBookings));
       setIsSyncing(false);
     }
   }, [initialBookings]);
@@ -123,25 +95,22 @@ export function BookingsPage({
   useEffect(() => {
     loadBackendBookings();
 
-    const handleLoaded = (event) => {
+    const handleLoaded = event => {
       if (Array.isArray(event?.detail) && event.detail.length > 0) {
         setBackendItems(event.detail);
         setIsSyncing(false);
       }
     };
 
-    const handleUpdate = (event) => {
+    const handleUpdate = event => {
       transientFailuresRef.current = 0;
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       const created = event?.detail;
       if (created?.id != null) {
         const createdRow = bookingsApi.mapRecordToRow(created);
-        setBackendItems((current) => {
+        setBackendItems(current => {
           const rows = current || [];
-          return [
-            createdRow,
-            ...rows.filter((row) => row.rawId !== createdRow.rawId && row.id !== createdRow.id),
-          ];
+          return [createdRow, ...rows.filter(row => row.rawId !== createdRow.rawId && row.id !== createdRow.id)];
         });
       }
       loadBackendBookings(true);
@@ -163,33 +132,27 @@ export function BookingsPage({
   }, [backendItems]);
 
   const numFormat = useMemo(() => new Intl.NumberFormat('en-US'), []);
-  const num = (val) => numFormat.format(Number(val) || 0);
+  const num = val => numFormat.format(Number(val) || 0);
   const statusLabels = { ...M.statuses, confirmed: 'مؤكد' };
 
   // Filtered rows
   const filteredRows = useMemo(() => {
     try {
       const query = (effectiveSearchQuery || '').trim().toLocaleLowerCase();
-      return activeBookings.filter((r) => {
-        const paid =
-          r.due_iqd != null
-            ? Number(r.due_iqd) <= 0
-            : Number(r.total_iqd) > 0 && Number(r.collected_iqd || 0) >= Number(r.total_iqd);
+      return activeBookings.filter(r => {
+        const paid = r.due_iqd != null
+          ? Number(r.due_iqd) <= 0
+          : Number(r.total_iqd) > 0 && Number(r.collected_iqd || 0) >= Number(r.total_iqd);
         const date = r.date || '';
-        return (
-          (filters.service === 'all' || r.service === filters.service) &&
-          (filters.currency === 'all' || r.currency === filters.currency) &&
-          (filters.status === 'all' || r.status === filters.status) &&
-          (filters.providerId === 'all' || String(r.supplier_id || '') === filters.providerId) &&
-          (filters.assignedId === 'all' || String(r.assignedId || '') === filters.assignedId) &&
-          (filters.paymentStatus === 'all' || (filters.paymentStatus === 'paid') === paid) &&
-          (!filters.startDate || date >= filters.startDate) &&
-          (!filters.endDate || date <= filters.endDate) &&
-          (!query ||
-            `${r.id} ${r.customer || ''} ${r.phone || ''} ${r.customer_phone || ''} ${r.reference || ''}`
-              .toLocaleLowerCase()
-              .includes(query))
-        );
+        return (filters.service === 'all' || r.service === filters.service)
+          && (filters.currency === 'all' || r.currency === filters.currency)
+          && (filters.status === 'all' || r.status === filters.status)
+          && (filters.providerId === 'all' || String(r.supplier_id || '') === filters.providerId)
+          && (filters.assignedId === 'all' || String(r.assignedId || '') === filters.assignedId)
+          && (filters.paymentStatus === 'all' || (filters.paymentStatus === 'paid') === paid)
+          && (!filters.startDate || date >= filters.startDate)
+          && (!filters.endDate || date <= filters.endDate)
+          && (!query || `${r.id} ${r.customer || ''} ${r.phone || ''} ${r.customer_phone || ''} ${r.reference || ''}`.toLocaleLowerCase().includes(query));
       });
     } catch {
       return [];
@@ -199,14 +162,10 @@ export function BookingsPage({
   // Stat calculations
   const stats = useMemo(() => {
     const total = filteredRows.length;
-    const awaiting = filteredRows.filter((r) => r.status === 'awaiting').length;
-    const processing = filteredRows.filter((r) => r.status === 'processing').length;
-    const unpaid = filteredRows.filter(
-      (r) =>
-        !['cancelled', 'rejected'].includes(r.status) &&
-        (r.due_iqd != null
-          ? Number(r.due_iqd) > 0
-          : Number(r.collected_iqd || 0) < Number(r.total_iqd || 0)),
+    const awaiting = filteredRows.filter(r => r.status === 'awaiting').length;
+    const processing = filteredRows.filter(r => r.status === 'processing').length;
+    const unpaid = filteredRows.filter(r =>
+      !['cancelled', 'rejected'].includes(r.status) && (r.due_iqd != null ? Number(r.due_iqd) > 0 : Number(r.collected_iqd || 0) < Number(r.total_iqd || 0))
     ).length;
     return { total, awaiting, processing, unpaid };
   }, [filteredRows]);
@@ -226,7 +185,7 @@ export function BookingsPage({
       assignedId: 'all',
       paymentStatus: 'all',
       startDate: '',
-      endDate: '',
+      endDate: ''
     });
     onSearchChange?.('');
     setPage(1);
@@ -234,41 +193,9 @@ export function BookingsPage({
 
   const handleExportCSV = () => {
     try {
-      const rows = [
-        [
-          'رقم الطلب',
-          'تاريخ الإنشاء',
-          'العميل',
-          'الخدمة',
-          'الحالة',
-          'العملة',
-          'الإجمالي IQD',
-          'المحصّل IQD',
-          'المسترد IQD',
-          'المتبقي IQD',
-          'الموظف',
-          'المزوّد',
-        ],
-        ...filteredRows.map((r) => [
-          r.id,
-          r.date,
-          r.customer,
-          M.services[r.service] || r.service,
-          statusLabels[r.status] || r.status,
-          r.currency,
-          r.total_iqd,
-          r.collected_iqd,
-          r.refunded_iqd,
-          r.due_iqd,
-          r.assigned,
-          r.provider,
-        ]),
-      ];
-      const csv = rows
-        .map((row) =>
-          row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','),
-        )
-        .join('\r\n');
+      const rows = [['رقم الطلب', 'تاريخ الإنشاء', 'العميل', 'الخدمة', 'الحالة', 'العملة', 'الإجمالي IQD', 'المحصّل IQD', 'المسترد IQD', 'المتبقي IQD', 'الموظف', 'المزوّد'],
+        ...filteredRows.map(r => [r.id, r.date, r.customer, M.services[r.service] || r.service, statusLabels[r.status] || r.status, r.currency, r.total_iqd, r.collected_iqd, r.refunded_iqd, r.due_iqd, r.assigned, r.provider])];
+      const csv = rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -296,14 +223,19 @@ export function BookingsPage({
           <p>تابع الطلب من الاستفسار حتى التأكيد، مع تفاصيل الخدمة والمسؤول وسجل المتابعة.</p>
         </div>
         <div className="heading-actions">
-          <button type="button" className="button primary" data-ops-add onClick={handleCreate}>
-            <i data-icon="plus">
-              <Icon name="plus" />
-            </i>
+          <button
+            type="button"
+            className="button primary"
+            data-ops-add
+            onClick={handleCreate}
+          >
+            <i data-icon="plus"><Icon name="plus" /></i>
             إدخال طلب يدوي
           </button>
         </div>
       </div>
+
+
 
       <div className="ops-stats">
         <div className="ops-stat">
@@ -325,65 +257,16 @@ export function BookingsPage({
       </div>
 
       <section className="panel ops-card">
-        {loadError && (
-          <div className="ops-form-error wide" role="alert" style={{ margin: 16 }}>
-            {loadError}{' '}
-            <button
-              type="button"
-              className="quiet-button"
-              onClick={() => loadBackendBookings(true)}
-            >
-              إعادة المحاولة
-            </button>
-          </div>
-        )}
-        <div
-          className="ops-toolbar"
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <label
-            className="ops-search"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flex: 1,
-              minWidth: 260,
-              maxWidth: 440,
-              background: 'var(--c-f7f9f3)',
-              border: '1px solid var(--c-e2e9da)',
-              borderRadius: 7,
-              padding: '7px 12px',
-            }}
-          >
-            <i data-icon="search">
-              <Icon name="search" />
-            </i>
+        {loadError && <div className="ops-form-error wide" role="alert" style={{ margin: 16 }}>{loadError} <button type="button" className="quiet-button" onClick={() => loadBackendBookings(true)}>إعادة المحاولة</button></div>}
+        <div className="ops-toolbar" style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <label className="ops-search" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 260, maxWidth: 440, background: 'var(--c-f7f9f3)', border: '1px solid var(--c-e2e9da)', borderRadius: 7, padding: '7px 12px' }}>
+            <i data-icon="search"><Icon name="search" /></i>
             <input
               type="search"
               value={effectiveSearchQuery}
-              onChange={(e) => {
-                onSearchChange?.(e.target.value);
-                setPage(1);
-              }}
+              onChange={e => { onSearchChange?.(e.target.value); setPage(1); }}
               placeholder="ابحث عن حجز أو اسم عميل أو مرجع..."
-              style={{
-                border: 0,
-                background: 'none',
-                outline: 0,
-                width: '100%',
-                font: 'inherit',
-                fontSize: 12,
-                color: 'var(--green)',
-              }}
+              style={{ border: 0, background: 'none', outline: 0, width: '100%', font: 'inherit', fontSize: 12, color: 'var(--green)' }}
             />
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -394,49 +277,38 @@ export function BookingsPage({
               disabled={isSyncing}
               title="مزامنة مع خادم Odoo"
             >
-              <i data-icon="refresh" className={isSyncing ? 'animate-spin' : undefined}>
-                <Icon name="refresh" />
-              </i>
+              <i data-icon="refresh" className={isSyncing ? 'animate-spin' : undefined}><Icon name="refresh" /></i>
               {isSyncing ? 'جاري المزامنة...' : 'تحديث'}
             </button>
-            <button type="button" className="quiet-button" onClick={handleExportCSV}>
-              <i data-icon="download">
-                <Icon name="download" />
-              </i>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={handleExportCSV}
+            >
+              <i data-icon="download"><Icon name="download" /></i>
               تصدير CSV
             </button>
-            <button type="button" className="quiet-button" onClick={handleResetFilters}>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={handleResetFilters}
+            >
               إعادة ضبط
             </button>
           </div>
         </div>
 
         {/* Filters Grid */}
-        <div
-          className="ops-filters"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-            gap: 12,
-            padding: '16px 20px',
-            background: 'var(--c-fafbf7)',
-            borderBottom: '1px solid var(--border)',
-          }}
-        >
+        <div className="ops-filters" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12, padding: '16px 20px', background: 'var(--c-fafbf7)', borderBottom: '1px solid var(--border)' }}>
           <label className="ops-field">
             <span>الخدمة</span>
             <select
               value={filters.service}
-              onChange={(e) => {
-                setFilters({ ...filters, service: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, service: e.target.value }); setPage(1); }}
             >
               <option value="all">كل الخدمات</option>
               {Object.entries(M.services).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
+                <option key={k} value={k}>{v}</option>
               ))}
             </select>
           </label>
@@ -445,10 +317,7 @@ export function BookingsPage({
             <span>العملة</span>
             <select
               value={filters.currency}
-              onChange={(e) => {
-                setFilters({ ...filters, currency: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, currency: e.target.value }); setPage(1); }}
             >
               <option value="all">كل العملات</option>
               <option value="IQD">دينار عراقي · IQD</option>
@@ -460,16 +329,11 @@ export function BookingsPage({
             <span>الحالة</span>
             <select
               value={filters.status}
-              onChange={(e) => {
-                setFilters({ ...filters, status: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, status: e.target.value }); setPage(1); }}
             >
               <option value="all">كل الحالات</option>
               {Object.entries(statusLabels).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
+                <option key={k} value={k}>{v}</option>
               ))}
             </select>
           </label>
@@ -478,10 +342,7 @@ export function BookingsPage({
             <span>حالة الدفع</span>
             <select
               value={filters.paymentStatus}
-              onChange={(e) => {
-                setFilters({ ...filters, paymentStatus: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, paymentStatus: e.target.value }); setPage(1); }}
             >
               <option value="all">الكل</option>
               <option value="paid">مدفوع</option>
@@ -493,16 +354,11 @@ export function BookingsPage({
             <span>المزوّد</span>
             <select
               value={filters.providerId}
-              onChange={(e) => {
-                setFilters({ ...filters, providerId: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, providerId: e.target.value }); setPage(1); }}
             >
               <option value="all">كل المزوّدين</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
+              {providers.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </label>
@@ -511,16 +367,11 @@ export function BookingsPage({
             <span>الموظف</span>
             <select
               value={filters.assignedId}
-              onChange={(e) => {
-                setFilters({ ...filters, assignedId: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, assignedId: e.target.value }); setPage(1); }}
             >
               <option value="all">كل الموظفين</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
+              {staffList.map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
           </label>
@@ -530,10 +381,7 @@ export function BookingsPage({
             <input
               type="date"
               value={filters.startDate}
-              onChange={(e) => {
-                setFilters({ ...filters, startDate: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, startDate: e.target.value }); setPage(1); }}
             />
           </label>
 
@@ -542,10 +390,7 @@ export function BookingsPage({
             <input
               type="date"
               value={filters.endDate}
-              onChange={(e) => {
-                setFilters({ ...filters, endDate: e.target.value });
-                setPage(1);
-              }}
+              onChange={e => { setFilters({ ...filters, endDate: e.target.value }); setPage(1); }}
             />
           </label>
         </div>
@@ -555,15 +400,7 @@ export function BookingsPage({
           {isSyncing ? (
             <TableSkeleton
               tableClassName="ops-table"
-              headers={[
-                'الطلب / العميل',
-                'الخدمة / المسار',
-                'تاريخ الإنشاء',
-                'المبلغ',
-                'المسؤول / المزوّد',
-                'الحالة',
-                'الإجراء',
-              ]}
+              headers={['الطلب / العميل', 'الخدمة / المسار', 'تاريخ الإنشاء', 'المبلغ', 'المسؤول / المزوّد', 'الحالة', 'الإجراء']}
               rows={8}
               label="جاري تحميل الحجوزات..."
             />
@@ -581,13 +418,9 @@ export function BookingsPage({
                 </tr>
               </thead>
               <tbody>
-                {pageRows.map((r) => {
+                {pageRows.map(r => {
                   const initials = r.initials || r.customer?.slice(0, 2);
-                  const isPaid =
-                    r.due_iqd != null
-                      ? Number(r.due_iqd) <= 0
-                      : Number(r.total_iqd) > 0 &&
-                        Number(r.collected_iqd || 0) >= Number(r.total_iqd);
+                  const isPaid = r.due_iqd != null ? Number(r.due_iqd) <= 0 : Number(r.total_iqd) > 0 && Number(r.collected_iqd || 0) >= Number(r.total_iqd);
                   const serviceLabel = M.services[r.service] || r.service;
 
                   return (
@@ -634,9 +467,7 @@ export function BookingsPage({
                           className="catalog-edit"
                           onClick={() => onOpenBooking(r.id)}
                         >
-                          <i>
-                            <Icon name="layers" />
-                          </i>
+                          <i><Icon name="layers" /></i>
                           تفاصيل
                         </button>
                       </td>
@@ -647,14 +478,8 @@ export function BookingsPage({
             </table>
           ) : (
             <div className="empty-state" style={{ padding: '40px 20px', textAlign: 'center' }}>
-              <i data-icon="search">
-                <Icon name="search" />
-              </i>
-              <strong>
-                {activeBookings.length === 0
-                  ? 'لا توجد حجوزات مسجلة على الخادم بعد'
-                  : 'لا توجد طلبات مطابقة'}
-              </strong>
+              <i data-icon="search"><Icon name="search" /></i>
+              <strong>{activeBookings.length === 0 ? 'لا توجد حجوزات مسجلة على الخادم بعد' : 'لا توجد طلبات مطابقة'}</strong>
               <p>
                 {activeBookings.length === 0
                   ? 'قاعدة بيانات السيرفر الحالية لا تحتوي على حجوزات. يمكنك إنشاء حجز حقيقي الآن بالضغط على زر «إدخال طلب يدوي».'
@@ -667,25 +492,22 @@ export function BookingsPage({
                   onClick={handleCreate}
                   style={{ marginTop: 12 }}
                 >
-                  <i data-icon="plus">
-                    <Icon name="plus" />
-                  </i>
+                  <i data-icon="plus"><Icon name="plus" /></i>
                   إدخال طلب يدوي
                 </button>
               ) : (
-                <button type="button" className="button secondary" onClick={handleResetFilters}>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={handleResetFilters}
+                >
                   مسح التصفية
                 </button>
               )}
             </div>
           )}
         </div>
-        {activeBookings.length === 100 && (
-          <p className="ops-note" style={{ paddingInline: 20 }}>
-            يعيد الخادم حتى 100 حجز في الطلب الواحد؛ الفلاتر الحالية تعمل على السجلات التي أرجعها
-            الـAPI.
-          </p>
-        )}
+        {activeBookings.length === 100 && <p className="ops-note" style={{ paddingInline: 20 }}>يعيد الخادم حتى 100 حجز في الطلب الواحد؛ الفلاتر الحالية تعمل على السجلات التي أرجعها الـAPI.</p>}
 
         {/* Footer */}
         <div className="table-footer">
@@ -699,22 +521,18 @@ export function BookingsPage({
               type="button"
               aria-label="الصفحة السابقة"
               disabled={currentPageSafe === 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
             >
-              <i data-icon="back">
-                <Icon name="back" />
-              </i>
+              <i data-icon="back"><Icon name="back" /></i>
             </button>
             <span>{currentPageSafe}</span>
             <button
               type="button"
               aria-label="الصفحة التالية"
               disabled={currentPageSafe === totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
             >
-              <i data-icon="chevronLeft">
-                <Icon name="chevronLeft" />
-              </i>
+              <i data-icon="chevronLeft"><Icon name="chevronLeft" /></i>
             </button>
           </div>
         </div>
@@ -724,3 +542,4 @@ export function BookingsPage({
 }
 
 export default BookingsPage;
+
