@@ -34,7 +34,7 @@ export function Layout({
       <DatePickerBridge />
       <SelectBridge />
       <a className="skip" href="#main">انتقل إلى المحتوى</a>
-      {isMobileMenuOpen && <div className="sidebar-backdrop" onClick={onCloseMobileMenu} aria-hidden="true" />}
+      <div className={`sidebar-backdrop${isMobileMenuOpen ? ' open' : ''}`} onClick={onCloseMobileMenu} aria-hidden="true" />
       <Sidebar
         currentPage={currentPage}
         onNavigate={onNavigate}

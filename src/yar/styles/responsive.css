@@ -32,12 +32,40 @@ html, body {
     background: rgba(8, 32, 22, 0.48);
     backdrop-filter: blur(2px);
     z-index: 25;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease;
+  }
+
+  .sidebar-backdrop.open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
   }
 
   .sidebar {
+    display: flex;
     z-index: 30;
     max-width: 85vw;
     width: 260px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease, box-shadow 0.28s ease;
+  }
+
+  html[dir="ltr"] .sidebar {
+    transform: translateX(-100%);
+  }
+
+  .sidebar.open,
+  html[dir="ltr"] .sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
   }
 
   .shell {

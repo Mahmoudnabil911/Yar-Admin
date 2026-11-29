@@ -54,7 +54,7 @@ html[dir="ltr"] [data-icon="back"] svg,
 html[dir="ltr"] [data-icon="chevronLeft"] svg,
 html[dir="ltr"] [data-icon="chevronRight"] svg,
 html[dir="ltr"] .login-go { transform: scaleX(-1); }
-@media (max-width: 1023px) {
+@media (max-width: 768px) {
   html[dir="ltr"] .sidebar { transform: translateX(-100%); }
   html[dir="ltr"] .sidebar.open { transform: translateX(0); }
 }
