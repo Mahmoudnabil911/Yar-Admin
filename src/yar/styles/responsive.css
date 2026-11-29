@@ -68,6 +68,37 @@ html, body {
     pointer-events: auto;
   }
 
+  .sidebar .brand {
+    position: relative;
+  }
+
+  .sidebar .sidebar-close {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--c-ffffff) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c-ffffff) 14%, transparent);
+    color: var(--cream);
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, color 0.2s ease;
+  }
+
+  .sidebar .sidebar-close:hover {
+    background: color-mix(in srgb, var(--c-d0b37a) 22%, transparent);
+    border-color: var(--c-d0b37a);
+    color: var(--cream);
+    transform: rotate(90deg);
+  }
+
   .shell {
     margin-inline-start: 0;
   }
