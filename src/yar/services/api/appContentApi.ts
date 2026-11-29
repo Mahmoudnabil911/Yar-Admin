@@ -222,6 +222,23 @@ export const appContentApi = {
     return parseEnvelope<MediaItem>(res, 'تعذر رفع الملف إلى الخادم.');
   },
 
+  /** API 020 | GET /api/v1/app/content/{kind} (Public) */
+  async getPublicContentSection(
+    kind: 'home' | 'banners' | 'destinations' | 'notifications' | 'faqs' | 'support' | 'page',
+    lang: 'ar' | 'en' = 'ar'
+  ): Promise<{ items: AppContentItem[] }> {
+    const qs = new URLSearchParams({ lang });
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/app/content/${encodeURIComponent(kind)}?${qs.toString()}`,
+      { method: 'GET' }
+    );
+    const data = await parseEnvelope<{ items?: AppContentItem[] }>(
+      res,
+      'تعذر جلب المحتوى المنشور من الخادم.'
+    );
+    return { items: Array.isArray(data?.items) ? data.items : [] };
+  },
+
   /** API 106 | POST /api/v1/admin/media/{media_id}/publish */
   async publishMedia(mediaId: number | string, isPublic = true): Promise<Record<string, unknown>> {
     const res = await fetchWithAuth(
