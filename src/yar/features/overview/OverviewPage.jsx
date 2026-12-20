@@ -667,22 +667,22 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
         </div>
       )}
 
-      <section className="panel" aria-label="ملخص الخادم" style={{ marginBottom: 16, padding: 16 }}>
-        <div className="panel-heading">
+      <section className="panel mgmt-kpis" aria-label="مؤشرات الأداء">
+        <div className="panel-heading compact">
           <div>
-            <h2>ملخص الخادم</h2>
-            <p>مؤشرات مجمعة من الخادم مباشرة، وحالة ربط الموردين.</p>
+            <h2>مؤشرات الأداء</h2>
+            <p>نظرة سريعة على الحجوزات والمبيعات وحالة الخدمات.</p>
           </div>
         </div>
         {serverSummaryError ? (
           <p className="ops-note" role="alert">{serverSummaryError}</p>
-        ) : serverSummary ? (
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        ) : serverSummary && Object.keys(serverSummary).length > 0 ? (
+          <div className="mgmt-grid">
             {Object.entries(serverSummary)
               .filter(([, value]) => ['number', 'string', 'boolean'].includes(typeof value))
               .map(([key, value]) => (
-                <div key={key} style={{ minWidth: 140 }}>
-                  <span style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>
+                <div key={key} className="mgmt-item">
+                  <span>
                     {{
                       booking_count: 'إجمالي الحجوزات',
                       total_bookings: 'إجمالي الحجوزات',
@@ -699,21 +699,35 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
                   <strong><bdi>{typeof value === 'number' ? num(value) : String(value)}</bdi></strong>
                 </div>
               ))}
-            {Object.keys(serverSummary).length === 0 && <p className="ops-note">غير متاح حاليًا</p>}
           </div>
         ) : (
           <p className="ops-note">غير متاح حاليًا</p>
         )}
         {providersStatus && (
-          <p className="ops-note" style={{ marginTop: 12 }}>
-            حالة الربط: الفنادق {String(providersStatus.hotels || 'غير متاح حاليًا')} · الخدمات{' '}
-            {String(providersStatus.services || 'غير متاح حاليًا')} · الطيران{' '}
-            {typeof providersStatus.partocrs === 'string'
-              ? providersStatus.partocrs
-              : providersStatus.partocrs?.enabled || providersStatus.partocrs?.configured
-                ? 'مفعّل'
-                : 'غير متاح حاليًا'}
-          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 14 }}>
+            <span style={{ fontWeight: 600, fontSize: 12 }}>حالة الربط</span>
+            {[
+              ['الفنادق', providersStatus.hotels],
+              ['الخدمات', providersStatus.services],
+              ['الطيران', typeof providersStatus.partocrs === 'string'
+                ? providersStatus.partocrs
+                : providersStatus.partocrs?.enabled || providersStatus.partocrs?.configured
+                  ? 'enabled'
+                  : null],
+            ].map(([label, raw]) => (
+              <span key={label} style={{ border: '1px solid var(--border)', borderRadius: 999, padding: '4px 12px', fontSize: 12, background: 'var(--bg)' }}>
+                {label}: {{
+                  managed_internally: 'يُدار داخليًا',
+                  enabled: 'مفعّل',
+                  disabled: 'معطّل',
+                  connected: 'متصل',
+                  disconnected: 'غير متصل',
+                  manual: 'يدوي',
+                  unavailable: 'غير متاح حاليًا',
+                }[String(raw || '').toLowerCase()] || 'غير متاح حاليًا'}
+              </span>
+            ))}
+          </div>
         )}
       </section>
 

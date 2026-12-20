@@ -2949,8 +2949,8 @@ export const EN = {
   'تعذر جلب سجل استخدام الكوبون من الخادم.': 'Could not load coupon usage from the server.',
   'تعذر جلب سياسات تحديث التطبيق من الخادم.': 'Could not load app update policies from the server.',
   'تعذر حفظ سياسة تحديث التطبيق على الخادم.': 'Could not save the app update policy on the server.',
-  'ملخص الخادم': 'Server summary',
-  'مؤشرات مجمعة من الخادم مباشرة، وحالة ربط الموردين.': 'Aggregated indicators directly from the server, plus supplier connection status.',
+  'مؤشرات الأداء': 'Performance indicators',
+  'نظرة سريعة على الحجوزات والمبيعات وحالة الخدمات.': 'A quick look at bookings, sales and service status.',
   'الصادرة': 'Issued',
   'إجمالي المبيعات IQD': 'Total sales IQD',
   'تكلفة الموردين USD': 'Supplier cost USD',
@@ -3873,4 +3873,6 @@ export const EN = {
   "اختر دورًا مدعومًا.": "Choose a supported role.",
   "لا توجد حسابات مورّدين على الخادم.": "No supplier accounts found on the server.",
   "لا توجد معاملات مسجلة لهذا المورّد بعد.": "No transactions recorded for this supplier yet.",
+  'يُدار داخليًا': 'Managed internally',
+  'الفنادق: يُدار داخليًا': 'Hotels: Managed internally',
 };
