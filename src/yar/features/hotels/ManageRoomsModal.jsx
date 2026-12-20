@@ -6,6 +6,23 @@ import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { getApiErrorMessage } from '../../services/api/authApi';
 import { DetailSkeleton } from '../../components/ui/Skeleton';
 
+function toDateInputValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function defaultRateDateFrom() {
+  return toDateInputValue(new Date());
+}
+
+function defaultRateDateTo() {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() + 1);
+  return toDateInputValue(date);
+}
+
 export function ManageRoomsModal({
   isOpen,
   open,
@@ -36,6 +53,8 @@ export function ManageRoomsModal({
   const [rateMealPlan, setRateMealPlan] = useState('BB');
   const [ratePriceUsd, setRatePriceUsd] = useState('');
   const [rateSupplierCostUsd, setRateSupplierCostUsd] = useState('');
+  const [rateDateFrom, setRateDateFrom] = useState(defaultRateDateFrom);
+  const [rateDateTo, setRateDateTo] = useState(defaultRateDateTo);
   const [isSubmittingRate, setIsSubmittingRate] = useState(false);
 
   const loadData = async () => {
@@ -99,6 +118,14 @@ export function ManageRoomsModal({
   const handleCreateRate = async (e, roomId) => {
     e.preventDefault();
     if (!rateName.trim() || Number(ratePriceUsd) <= 0) return;
+    if (!rateDateFrom || !rateDateTo) {
+      setErrorMsg('حدد تاريخ بداية ونهاية صلاحية خطة السعر.');
+      return;
+    }
+    if (rateDateTo < rateDateFrom) {
+      setErrorMsg('تاريخ نهاية صلاحية خطة السعر لا يمكن أن يكون قبل تاريخ البداية.');
+      return;
+    }
     setIsSubmittingRate(true);
     setErrorMsg('');
 
@@ -106,6 +133,8 @@ export function ManageRoomsModal({
       const newRate = await catalogAdminApi.createRoomRate({
         room_id: roomId,
         name: rateName.trim(),
+        date_from: rateDateFrom,
+        date_to: rateDateTo,
         meal_plan: rateMealPlan,
         price_usd: Number(ratePriceUsd),
         supplier_cost_usd: Number(rateSupplierCostUsd) || 0,
@@ -387,6 +416,28 @@ export function ManageRoomsModal({
                         </label>
 
                         <label className="ops-field">
+                          <span>صلاحية السعر من<span className="required-mark">*</span></span>
+                          <input
+                            type="date"
+                            value={rateDateFrom}
+                            max={rateDateTo || undefined}
+                            onChange={e => setRateDateFrom(e.target.value)}
+                            required
+                          />
+                        </label>
+
+                        <label className="ops-field">
+                          <span>صلاحية السعر إلى<span className="required-mark">*</span></span>
+                          <input
+                            type="date"
+                            value={rateDateTo}
+                            min={rateDateFrom || undefined}
+                            onChange={e => setRateDateTo(e.target.value)}
+                            required
+                          />
+                        </label>
+
+                        <label className="ops-field">
                           <span>تكلفة المورّد ($ دولار)</span>
                           <NumberInput
                             min={0}
@@ -446,6 +497,11 @@ export function ManageRoomsModal({
                               <span style={{ color: 'var(--muted)' }}>
                                 {mealPlanLabels[rate.meal_plan] || rate.meal_plan || 'إقامة فقط'}
                               </span>
+                              {rate.date_from && rate.date_to && (
+                                <div style={{ color: 'var(--muted)', marginTop: 2 }}>
+                                  الصلاحية: {rate.date_from} إلى {rate.date_to}
+                                </div>
+                              )}
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
