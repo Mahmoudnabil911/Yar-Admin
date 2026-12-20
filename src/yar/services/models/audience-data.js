@@ -39,71 +39,6 @@
     return result;
   }
 
-  function createDemo(anchor = today()) {
-    if (!validDate(anchor)) throw new RangeError('اختر تاريخًا صحيحًا لإنشاء بيانات المعاينة.');
-    const names = [
-      'نور الربيعي', 'علي النخيل', 'ليان السرو', 'عمر الجوري', 'مريم الواحة', 'حسن الندى',
-      'هدى الأفق', 'سامر الياسمين', 'زينب النور', 'يوسف الورد', 'رنا الرافدين', 'أحمد السحاب',
-      'سارة النسيم', 'محمد الريحان', 'سجى اليسر', 'حيدر الدار', 'دانية الهديل', 'مصطفى الهلال',
-      'بتول الغدير', 'كرار الروضة', 'شهد الرونق', 'مهند الصفاء', 'ياسمين النبع', 'سيف الربيع',
-    ];
-    const cities = ['بغداد', 'البصرة', 'النجف', 'كربلاء', 'الموصل', 'أربيل', 'الناصرية', 'الحلة'];
-    const sourceKeys = ['direct', 'campaign', 'direct', 'referral'];
-    const users = names.map((name, index) => ({
-      id: `user-demo-${String(index + 1).padStart(3, '0')}`, name,
-      phone: `07XX XXX XX${String(index + 1).padStart(2, '0')}`,
-      city: cities[index % cities.length],
-      createdAt: shiftDate(anchor, -29 + Math.floor(index * 29 / (names.length - 1))),
-      platform: index % 3 === 0 ? 'ios' : 'android',
-      source: sourceKeys[index % sourceKeys.length],
-      status: index === 6 || index === 21 ? 'suspended' : 'active',
-    }));
-    const sessions = [];
-    let identifiedRequests = 0;
-    const stagePattern = [1, 2, 3, 2, 4, 5, 2, 3, 1, 4, 3, 5];
-    const serviceKeys = Object.keys(services);
-    for (let day = 0; day < 30; day += 1) {
-      const date = shiftDate(anchor, day - 29);
-      const eligible = users.filter(user => user.createdAt <= date);
-      for (let slot = 0; slot < 6; slot += 1) {
-        const index = day * 6 + slot;
-        let user = null;
-        let visitorId;
-        let platform;
-        if (slot === 0 || slot === 3 || (slot === 5 && day % 4 !== 0)) {
-          const device = slot === 0 ? 1 + day % 8 : slot === 3 ? 100 + day : 40 + day % 10;
-          visitorId = `browser-demo-${String(device).padStart(3, '0')}`;
-          platform = device % 3 === 0 ? 'ios' : 'android';
-        } else if (slot === 1) {
-          // The same browser can visit anonymously first and sign in in a later session.
-          const device = 20 + day % 6;
-          visitorId = `browser-demo-${String(device).padStart(3, '0')}`;
-          platform = device % 3 === 0 ? 'ios' : 'android';
-          if (day >= 10) user = eligible[(day * 2) % eligible.length];
-        } else {
-          user = eligible[(day + slot * 3) % eligible.length];
-          const secondary = slot === 4 && day % 5 === 0;
-          visitorId = `browser-member-${user.id.slice(-3)}-${secondary ? 'b' : 'a'}`;
-          platform = secondary ? (user.platform === 'ios' ? 'android' : 'ios') : user.platform;
-        }
-        const stage = stagePattern[(day * 7 + slot * 3) % stagePattern.length];
-        const requestStatus = stage === 5
-          ? (user ? ['pending', 'confirmed', 'confirmed', 'cancelled'][identifiedRequests++ % 4] : 'pending')
-          : null;
-        sessions.push({
-          id: `session-demo-${String(index + 1).padStart(4, '0')}`,
-          visitorId, userId: user?.id || null, date, platform,
-          source: sourceKeys[(day + slot) % sourceKeys.length],
-          service: serviceKeys[(day + slot) % serviceKeys.length],
-          stage, durationSec: stage * 40 + (day * 31 + slot * 47) % 180,
-          requestId: stage === 5 ? `REQ-DEMO-${String(index + 1).padStart(4, '0')}` : null,
-          requestStatus,
-        });
-      }
-    }
-    return { users, sessions };
-  }
-
   function usersOf(data) {
     const users = new Map();
     for (const user of array(data?.users)) {
@@ -242,7 +177,7 @@
     };
   }
 
-  const api = { createDemo, today, shiftDate, report, listUsers, userDetail };
+  const api = { today, shiftDate, report, listUsers, userDetail };
   globalThis.YARAudienceData = api;
   if (typeof window !== 'undefined') window.YARAudienceData = api;
 })();

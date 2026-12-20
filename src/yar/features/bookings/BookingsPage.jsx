@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { operationsModel as M } from '../../services/models';
 import { useToast } from '../../components/ui/Toast';
@@ -15,6 +17,7 @@ export function BookingsPage({
   initialBookings = null
 }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const handleCreate = onOpenCreate || onCreateBooking;
   const effectiveSearchQuery = searchQuery || externalQuery || '';
 
@@ -60,7 +63,7 @@ export function BookingsPage({
       }
     } catch (err) {
       console.warn('Backend bookings fetch:', err);
-      setLoadError(err?.ar || err?.message || 'تعذر تحميل الحجوزات.');
+      setLoadError(errorText(err, lang, 'تعذر تحميل الحجوزات.'));
       setBackendItems(prev => prev || []);
       const transient = err?.status === 502 || err?.status === 504 || err instanceof TypeError;
       if (transient && transientFailuresRef.current < 2) {
@@ -79,9 +82,9 @@ export function BookingsPage({
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     try {
       const ok = await loadBackendBookings(true);
-      if (!ok) toast('تعذرت المزامنة مع الخادم.');
+      if (!ok) toast({ ar: 'تعذرت المزامنة مع الخادم.', en: 'Sync with the server failed.' });
     } catch {
-      toast('تعذرت المزامنة مع الخادم.');
+      toast({ ar: 'تعذرت المزامنة مع الخادم.', en: 'Sync with the server failed.' });
     }
   };
 
@@ -203,9 +206,9 @@ export function BookingsPage({
       a.download = `YAR-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('تم تصدير الحجوزات المحملة وفق المرشحات.');
+      toast({ ar: 'تم تصدير الحجوزات المحملة وفق المرشحات.', en: 'Loaded bookings exported with current filters.' });
     } catch (e) {
-      toast(e.message);
+      toast(errorText(e, lang));
     }
   };
 

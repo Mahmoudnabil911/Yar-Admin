@@ -2,7 +2,7 @@
   'use strict';
 
   const services = {
-    all: 'كل الخدمات', flight: 'الطيران', hotel: 'الفنادق',
+    all: 'كل الخدمات', flight: 'الطيران', hotel: 'الفنادق', car: 'السيارات',
     package: 'الباقات السياحية', transfer: 'النقل', tour: 'الجولات السياحية',
   };
   const routeCities = { BGW: 'بغداد', NJF: 'النجف', BSR: 'البصرة', EBL: 'أربيل', MHD: 'مشهد', IKA: 'طهران', SYZ: 'شيراز', IFN: 'أصفهان', RAS: 'رامسر' };
@@ -90,7 +90,7 @@
     if (rule.providerId !== 'all') {
       if (rule.service === 'all') return 'اختر خدمة محددة قبل تحديد المزوّد.';
       const provider = list(providers).find(item => item && item.id === rule.providerId);
-      if (!provider || provider.status !== 'published' || provider.operatingEnabled === false) return 'اختر مزوّد خدمة منشورًا ومفعّلًا في محاكاة التشغيل.';
+      if (!provider || provider.status !== 'published' || provider.operatingEnabled === false) return 'اختر مزوّد خدمة منشورًا ومفعّلًا على الخادم.';
       if (provider.serviceType !== rule.service) return 'نوع خدمة المزوّد لا يطابق الخدمة المختارة.';
     }
     return '';
@@ -207,19 +207,7 @@
     return { cost, markupAmount, original, discountAmount, final, net, markupRule, discountRule, belowCost: final < cost, discountExceeded };
   }
 
-  const seed = [
-    {
-      id: 'pricing-default-iqd-markup', kind: 'markup', name: 'زيادة YAR الافتراضية',
-      service: 'all', providerId: 'all', currency: 'IQD', mode: 'percent', value: 10,
-      startDate: '', endDate: '', enabled: true,
-    },
-    {
-      id: 'pricing-demo-iqd-discount', kind: 'discount', name: 'خصم تجريبي 20%',
-      service: 'all', providerId: 'all', currency: 'IQD', mode: 'percent', value: 20,
-      startDate: '', endDate: '', enabled: false,
-    },
-  ];
-  const engine = { services, routeCities, cabins, normalizeFlightScope, today, status, selectRule, validate, calculate, seed };
+  const engine = { services, routeCities, cabins, normalizeFlightScope, today, status, selectRule, validate, calculate };
   globalThis.YARPricingEngine = engine;
   if (typeof window !== 'undefined') window.YARPricingEngine = engine;
 })();

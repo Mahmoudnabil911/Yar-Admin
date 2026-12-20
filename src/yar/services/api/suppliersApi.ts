@@ -76,7 +76,7 @@ export interface CreateSupplierPayload {
   email?: string;
   phone?: string;
   active?: boolean;
-  service_type?: 'flight' | 'hotel' | 'car' | 'tour' | 'package' | string;
+  service_type?: 'flight' | 'hotel' | 'car' | 'tour' | 'package' | 'transfer' | string;
   integration?: 'manual' | 'api' | string;
   channel?: 'manual' | 'gds' | 'ndc' | 'other' | string;
   operating_enabled?: boolean;
@@ -93,13 +93,34 @@ async function request<T>(path: string, init?: RequestInit, fallbackMsg = 'تع�
   return parseApiResponse<T>(response, fallbackMsg);
 }
 
+/** The Admin_suppliers schema defines capabilities as an array of strings. */
+function normalizeCapabilities(value: string[] | string): string[] {
+  const items = Array.isArray(value) ? value : String(value).split(',');
+  return items.map(item => String(item).trim()).filter(Boolean);
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
 });
 
+export interface ProvidersStatusData {
+  partocrs?: Record<string, unknown> | string;
+  hotels?: string;
+  services?: string;
+  [key: string]: unknown;
+}
+
 export const suppliersApi = {
+  /** API 117 | GET /api/v1/admin/providers/status */
+  async getProvidersStatus(): Promise<ProvidersStatusData> {
+    return request<ProvidersStatusData>(
+      '/api/v1/admin/providers/status',
+      undefined,
+      'تعذر جلب حالة ربط الموردين من الخادم.',
+    );
+  },
   /**
    * API 065 | Read supplier balances in USD | أرصدة الموردين بالدولار
    * GET /api/v1/suppliers
@@ -183,23 +204,31 @@ export const suppliersApi = {
    * POST /api/v1/admin/suppliers
    */
   async createSupplier(payload: CreateSupplierPayload): Promise<SupplierBalanceItem> {
+    // Only values the caller actually chose are sent; no invented
+    // environment/connection/priority defaults are written to the server.
     const body: Record<string, unknown> = {
       name: String(payload.name || '').trim(),
-      active: payload.active ?? true,
-      service_type: payload.service_type || 'flight',
-      integration: payload.integration || 'manual',
-      channel: payload.channel || 'manual',
-      operating_enabled: payload.operating_enabled ?? true,
-      priority: Number(payload.priority) || 1,
-      environment: payload.environment || 'test',
-      connection_state: payload.connection_state || 'unconfigured',
     };
+    if (payload.active !== undefined) body.active = Boolean(payload.active);
+    if (payload.integration) body.integration = payload.integration;
+    if (payload.channel) body.channel = payload.channel;
+    if (payload.operating_enabled !== undefined) {
+      body.operating_enabled = Boolean(payload.operating_enabled);
+    }
+    if (payload.priority !== undefined && payload.priority !== '') {
+      body.priority = Number(payload.priority);
+    }
+    if (payload.environment) body.environment = payload.environment;
+    if (payload.connection_state) body.connection_state = payload.connection_state;
+    // Only send a service type the caller actually chose; an untyped
+    // supplier must not silently become a flight supplier.
+    if (payload.service_type) body.service_type = payload.service_type;
     if (payload.code) body.code = String(payload.code).trim();
     if (payload.email) body.email = String(payload.email).trim();
     if (payload.phone) body.phone = String(payload.phone).trim();
     if (payload.coverage_cities) body.coverage_cities = String(payload.coverage_cities).trim();
     if (payload.capabilities) {
-      body.capabilities = Array.isArray(payload.capabilities) ? payload.capabilities.join(',') : String(payload.capabilities);
+      body.capabilities = normalizeCapabilities(payload.capabilities);
     }
     if (payload.notes) body.notes = String(payload.notes).trim();
 
@@ -225,10 +254,10 @@ export const suppliersApi = {
     if (payload.integration !== undefined) body.integration = payload.integration;
     if (payload.channel !== undefined) body.channel = payload.channel;
     if (payload.operating_enabled !== undefined) body.operating_enabled = Boolean(payload.operating_enabled);
-    if (payload.priority !== undefined) body.priority = Number(payload.priority) || 1;
+    if (payload.priority !== undefined) body.priority = Number(payload.priority);
     if (payload.coverage_cities !== undefined) body.coverage_cities = String(payload.coverage_cities).trim();
     if (payload.capabilities !== undefined) {
-      body.capabilities = Array.isArray(payload.capabilities) ? payload.capabilities.join(',') : String(payload.capabilities);
+      body.capabilities = normalizeCapabilities(payload.capabilities);
     }
     if (payload.connection_state !== undefined) body.connection_state = payload.connection_state;
     if (payload.environment !== undefined) body.environment = payload.environment;

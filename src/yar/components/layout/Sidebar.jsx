@@ -20,6 +20,9 @@ const servicesNav = [
   { key: 'packages', label: 'إدارة الباقات', icon: 'bag' },
   { key: 'cars', label: 'إدارة السيارات', icon: 'car' },
   { key: 'tours', label: 'إدارة الجولات', icon: 'map' },
+  { key: 'airports', label: 'إدارة المطارات', icon: 'globe' },
+  { key: 'promotions', label: 'إدارة العروض', icon: 'tag' },
+  { key: 'coupons', label: 'إدارة الكوبونات', icon: 'ticket' },
   { key: 'providers', label: 'مزوّدو الخدمة', icon: 'swap' },
   { key: 'provider-ops', label: 'ربط الطيران وواجهات ', icon: 'globe' },
 ];
@@ -28,6 +31,10 @@ const servicesNav = [
 const systemNav = [
   { key: 'pricing', label: 'الأسعار والخصومات', icon: 'tag' },
   { key: 'content', label: 'محتوى التطبيق', icon: 'layers' },
+  { key: 'payment-instructions', label: 'تعليمات الدفع', icon: 'wallet' },
+  { key: 'room-seasons', label: 'مواسم أسعار الغرف', icon: 'chart' },
+  { key: 'room-availability', label: 'توافر الغرف', icon: 'hotel' },
+  { key: 'app-versions', label: 'إصدارات التطبيق', icon: 'layers' },
   { key: 'staff', label: 'الموظفون والصلاحيات', icon: 'user' },
 ];
 

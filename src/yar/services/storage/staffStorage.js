@@ -1,44 +1,20 @@
-import { assignmentUsers, subscribeAccounts } from '../../accounts/repository';
-import { assertCan, actor, appRoleOf } from '../../auth/access';
-import { staffModel as M } from '../models';
+import { subscribeAccounts } from '../../accounts/repository';
+import { assertCan, appRoleOf } from '../../auth/access';
+import { UNAVAILABLE_NOTICE, unavailableError, purgeLegacyBusinessData } from './unavailable';
 
-const STORAGE = 'YAR_ADMIN_STAFF_V1';
-const clone = value => JSON.parse(JSON.stringify(value));
+// Server-only staff access. Accounts come from the backend (users
+// API 092-094, assignable staff API 090) and are handled by the users
+// page; this module keeps no local roster, so without server records it
+// is empty and writes fail explicitly instead of saving in the browser.
+purgeLegacyBusinessData();
 
 class StaffStorage {
   constructor() {
     this.staff = [];
     this.logs = [];
-    this.notice = '';
+    this.notice = UNAVAILABLE_NOTICE;
     this.listeners = new Set();
-    this.init();
     subscribeAccounts(() => this.notify());
-  }
-
-  init() {
-    let data = M.payload(M.seed, []);
-    try {
-      const raw = localStorage.getItem(STORAGE);
-      if (raw !== null) {
-        data = M.restore(JSON.parse(raw));
-      }
-    } catch {
-      this.notice = 'تعذر استعادة الموظفين المحفوظين. تُعرض قائمة الموظفين الأساسية للمعاينة.';
-    }
-    this.staff = data.staff;
-    this.logs = data.logs;
-  }
-
-  persist(data) {
-    try {
-      localStorage.setItem(STORAGE, JSON.stringify(data));
-      this.staff = clone(data.staff);
-      this.logs = clone(data.logs);
-      this.notify();
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   subscribe(listener) {
@@ -53,12 +29,11 @@ class StaffStorage {
   }
 
   getStaff() {
-    const accounts = assignmentUsers();
-    return clone(this.staff.filter(s => !accounts.some(a => a.id === s.id)).map(s => ({...s,status:'inactive'})).concat(accounts));
+    return [];
   }
 
   getLogs() {
-    return clone(this.logs);
+    return [];
   }
 
   /** Prevent removing/disabling the last active administrator. */
@@ -68,24 +43,19 @@ class StaffStorage {
     }
   }
 
-  upsert(candidate, by = actor().staffName || 'أحمد الهمداني') {
+  upsert(candidate) {
     assertCan('staff.manage');
-    const preview = this.staff.filter(s => s.id !== candidate.id).concat([{ ...candidate, status: candidate.status || 'active' }]);
-    this.guardLastAdmin(preview);
-    const next = M.upsert(this.staff, this.logs, candidate, by);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية للمتصفح.');
-    return next.staff.find(s => s.id === (candidate.id || next.staff[0].id));
+    const next = this.staff.filter(s => s.id !== candidate.id).concat([{ ...candidate, status: candidate.status || 'active' }]);
+    this.guardLastAdmin(next);
+    throw unavailableError('حفظ حسابات الموظفين يتم على الخادم فقط (API 093-094)، وهذا المسار غير مربوط بنقطة نهاية.');
   }
 
-  setStatus(id, status, by = actor().staffName || 'أحمد الهمداني') {
+  setStatus(id, status) {
     assertCan('staff.manage');
     this.guardLastAdmin(this.staff.map(s => (s.id === id ? { ...s, status } : s)));
-    const next = M.setStatus(this.staff, this.logs, id, status, by);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية للمتصفح.');
-    return next.staff.find(s => s.id === id);
+    throw unavailableError('تغيير حالة حسابات الموظفين يتم على الخادم فقط (API 094)، وهذا المسار غير مربوط بنقطة نهاية.');
   }
 }
 
 export const staffStorage = new StaffStorage();
 export default staffStorage;
-

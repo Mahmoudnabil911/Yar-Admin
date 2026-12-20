@@ -1,14 +1,15 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { errorText } from '../../i18n/errorText';
 import { Banknote, AlertTriangle, CheckCircle2, History } from 'lucide-react';
 import { fxStorage } from '../../services/storage/fxStorage';
+import { normalizeRate } from '../../services/fxRate';
 import { isAuthenticated } from '../../services/api/authApi';
 import { fxApi } from '../../services/api/fxApi';
 import { can } from '../../auth/access';
-import { useWords } from '../../accounts/AccountUI';
+import { useT } from '../../i18n/prefs';
 import { Drawer } from '../../components/ui/Drawer';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { usePrefs } from '../../i18n/prefs';
-import { tr } from '../../i18n/translator';
 import './fx.css';
 
 let tick = 0;
@@ -42,11 +43,10 @@ export function useFxRate() {
 const fmt = n => Number(n).toLocaleString('en-US');
 
 export function FxRateForm({ onSaved }) {
-  const t = useWords();
+  const t = useT();
   const { lang } = usePrefs();
   const { rate, latest } = useFxRate();
   const [value, setValue] = useState(() => String(rate?.rate || latest?.rate || ''));
-  const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const history = fxStorage.history().slice(-10).reverse();
   const admin = can('fx.manage');
@@ -55,14 +55,17 @@ export function FxRateForm({ onSaved }) {
     e.preventDefault();
     setError('');
     try {
+      // Validate the range locally (100–100,000 IQD per USD, whole dinars)
+      // before anything is sent to the server. The fx schema accepts only
+      // rate_iqd_per_usd, so there is deliberately no note field here.
+      const normalized = normalizeRate(value);
       if (isAuthenticated()) {
-        await fxApi.setRate(Number(value));
+        await fxApi.setRate(normalized);
       }
-      fxStorage.setTodayRate(value, note, { skipApi: isAuthenticated() });
-      setNote('');
+      fxStorage.setTodayRate(normalized, '', { skipApi: isAuthenticated() });
       onSaved?.();
     } catch (err) {
-      setError(err?.ar || tr(err.message, lang));
+      setError(errorText(err, lang));
     }
   }
 
@@ -86,10 +89,6 @@ export function FxRateForm({ onSaved }) {
           <label className="ops-field wide">
             <span>{t('سعر اليوم: كم دينار مقابل 1 دولار', 'Today’s rate: IQD for 1 USD')}</span>
             <NumberInput allowDecimals={false} dir="ltr" value={value} onChange={e => setValue(e.target.value)} placeholder="1,310" required aria-label={t('سعر التحويل', 'Exchange rate')} />
-          </label>
-          <label className="ops-field wide">
-            <span>{t('ملاحظة (اختياري)', 'Note (optional)')}</span>
-            <input value={note} maxLength={200} onChange={e => setNote(e.target.value)} placeholder={t('مثال: سعر السوق صباحًا', 'e.g. morning market rate')} />
           </label>
           <button type="submit" className="button primary wide">{rate ? t('تحديث سعر اليوم', 'Update today’s rate') : t('حفظ سعر اليوم', 'Save today’s rate')}</button>
         </form>
@@ -116,7 +115,7 @@ export function FxRateForm({ onSaved }) {
 
 /** Top-bar chip: shows today's rate and opens the rate panel. */
 export function ExchangeRateChip() {
-  const t = useWords();
+  const t = useT();
   const { rate } = useFxRate();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -141,7 +140,7 @@ export function ExchangeRateChip() {
 
 /** Warning shown on operational pages while today's rate is missing. */
 export function FxRateBanner() {
-  const t = useWords();
+  const t = useT();
   const { rate, latest } = useFxRate();
   if (rate) return null;
   const admin = can('fx.manage');

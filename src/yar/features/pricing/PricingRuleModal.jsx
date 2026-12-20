@@ -99,6 +99,12 @@ export default function PricingRuleModal({
   const handleSubmit = (e) => {
     e.preventDefault();
     const hasAuth = isAuthenticated();
+    if (hasAuth && flightScopeKeys.some((key) => String(formData[key] || '').trim())) {
+      // Server commercial-rules cannot store route/carrier/cabin; never save
+      // a broader rule than the one the user scoped.
+      setError('نطاق المسار وشركة الطيران والمقصورة غير مدعوم في قواعد التسعير على الخادم، فلم تُحفظ القاعدة. احذف النطاق إن كنت تقصد كل الطيران.');
+      return;
+    }
     if (hasAuth && (!formData.startDate || !formData.endDate)) {
       setError('يرجى تحديد تاريخ البداية وتاريخ النهاية للقاعدة.');
       return;
@@ -219,10 +225,17 @@ export default function PricingRuleModal({
             </small>
           </label>
 
+          {isAuthenticated() && formData.service === 'flight' && (
+            <p className="pr-date-note pr-wide" role="note">
+              تنبيه: قواعد التسعير على الخادم لا تدعم تضييق قاعدة الطيران بمسار أو شركة طيران أو مقصورة؛
+              هذه القاعدة ستسري على كل الطيران ضمن المزوّد والفترة المختارين.
+            </p>
+          )}
+
           {!isAuthenticated() && formData.service === 'flight' && (
             <div className="pr-form-grid pr-wide">
               <p className="pr-date-note pr-wide">
-                نطاق الطيران اختياري. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن
+                نطاق الطيران اختياري في المحاكاة المحلية فقط، ولا يُحفظ على الخادم. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن
                 شركات الطيران عبر API.
               </p>
               <label className="pr-field" htmlFor="pr-rule-routeFrom">

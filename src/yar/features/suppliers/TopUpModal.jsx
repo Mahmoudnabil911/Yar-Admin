@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { suppliersApi } from '../../services/api/suppliersApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 
 export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', providers = [], onClose, onDone }) {
   const toast = useToast();
+  const { lang } = usePrefs();
 
   // ONLY real providers passed from API
   const availableProviders = Array.isArray(providers) ? providers : [];
@@ -15,7 +17,6 @@ export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', pr
   const currency = 'USD';
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
-  const [note, setNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,16 +30,18 @@ export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', pr
       if (!reference.trim()) throw new Error('أدخل مرجع إيداع الرصيد.');
 
       setSubmitting(true);
+      // The topup schema accepts only amount_usd and reference; there is
+      // deliberately no note field in this form.
       await suppliersApi.topUpSupplier(providerId, {
         amount_usd: numAmount,
         reference: reference.trim(),
       });
 
-      toast('تم شحن رصيد المورّد بنجاح.');
+      toast({ ar: 'تم شحن رصيد المورّد بنجاح.', en: 'Supplier balance topped up successfully.' });
       onDone?.(providerId, currency);
       onClose();
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'تعذر شحن رصيد المورد.'));
+      setErrorMsg(errorText(err, lang, 'تعذر شحن رصيد المورد.'));
     } finally {
       setSubmitting(false);
     }
@@ -97,17 +100,6 @@ export function TopUpModal({ initialProviderId = '', initialCurrency = 'USD', pr
               onChange={e => setReference(e.target.value)}
               placeholder="مثال: BANK-DEP-9921"
               required
-              disabled={submitting}
-            />
-          </label>
-
-          <label className="ops-field wide">
-            <span>ملاحظة اختيارية</span>
-            <textarea
-              rows="2"
-              value={note}
-              onChange={e => setNote(e.target.value)}
-              placeholder="ملاحظات حول التحويل أو الحساب"
               disabled={submitting}
             />
           </label>

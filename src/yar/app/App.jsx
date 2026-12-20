@@ -4,11 +4,11 @@ import { useSearchParams, useLocation } from '../lib/router';
 import Layout from '../components/layout/Layout';
 import { Drawer } from '../components/ui/Drawer';
 import { LoadingState } from '../components/ui/LoadingState';
-import { bookingsApi } from '../services/api/bookingsApi';
+import { bookingsApi, bookingRawIdOf } from '../services/api/bookingsApi';
 import { auth, canSeePage, ALL_PAGES } from '../auth/access';
 import { useSession } from '../auth/useSession';
 import LoginScreen from '../auth/LoginScreen';
-import { usePrefs } from '../i18n/prefs';
+import { usePrefs, useT } from '../i18n/prefs';
 import AccessDenied from '../auth/AccessDenied';
 import { authApi, isAuthenticated, isAccessTokenExpired } from '../services/api/authApi';
 import { syncUserSession } from '../accounts/repository';
@@ -32,6 +32,21 @@ const AudiencePage = lazy(() => import('../features/audience/AudiencePage'));
 const ContentPage = lazy(() => import('../features/content/ContentPage'));
 const StaffPage = lazy(() => import('../accounts/UsersPage'));
 const InboxPage = lazy(() => import('../inbox/InboxPage'));
+// Admin resource pages (airports, payment instructions, promotions, coupons,
+// room seasons/availability, app versions). Admin-only; sidebar entries are
+// added separately, routing here accepts ?page=<key> for these keys.
+const AirportsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.AirportsPage })));
+const PaymentInstructionsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.PaymentInstructionsPage })));
+const PromotionsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.PromotionsPage })));
+const CouponsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.CouponsPage })));
+const RoomSeasonsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.RoomSeasonsPage })));
+const RoomAvailabilityPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.RoomAvailabilityPage })));
+const AppVersionsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.AppVersionsPage })));
+
+export const ADMIN_RESOURCE_PAGES = [
+  'airports', 'payment-instructions', 'promotions', 'coupons',
+  'room-seasons', 'room-availability', 'app-versions',
+];
 
 // Legacy query values that no longer have their own page.
 // `payments` → bookings (financial details live inside each booking);
@@ -49,6 +64,7 @@ export function resolvePage(pageParam, pathname) {
 export default function App() {
   const session = useSession();
   const { lang } = usePrefs();
+  const t = useT();
   const hasSyncedMeRef = useRef(false);
 
   // API 012 | Sync session live with Odoo server (GET /api/v1/auth/me)
@@ -84,7 +100,7 @@ export default function App() {
   }, []);
 
   if (!session) return <SignedOut />;
-  if (session.mustChangePassword) return <><Profile mandatory /><button className="button secondary" onClick={() => auth.signOut()}>تسجيل الخروج</button></>;
+  if (session.mustChangePassword) return <><Profile mandatory /><button className="button secondary" onClick={() => auth.signOut()}>{t('تسجيل الخروج', 'Sign Out')}</button></>;
   // Remount on language change so locale-formatted dates/numbers refresh everywhere.
   return <Dashboard key={lang} session={session} />;
 }
@@ -97,9 +113,12 @@ function Dashboard({ session }) {
 
 
   const requestedPage = resolvePage(searchParams.get('page'), location.pathname);
-  const knownPage = ALL_PAGES.includes(requestedPage) || requestedPage === 'profile' || requestedPage === 'change-password';
+  const knownPage = ALL_PAGES.includes(requestedPage) || ADMIN_RESOURCE_PAGES.includes(requestedPage) || requestedPage === 'profile' || requestedPage === 'change-password';
   const currentPage = knownPage ? requestedPage : 'overview';
-  const allowed = currentPage === 'profile' || currentPage === 'change-password' || canSeePage(currentPage, session.role);
+  const allowed = currentPage === 'profile' || currentPage === 'change-password'
+    || (ADMIN_RESOURCE_PAGES.includes(currentPage)
+      ? session.role === 'admin'
+      : canSeePage(currentPage, session.role));
   const currentEdit = searchParams.get('edit') || null;
 
   // Normalize legacy `?page=payments|gateways` to the canonical URL.
@@ -152,7 +171,10 @@ function Dashboard({ session }) {
   const handleOpenBooking = useCallback(id => {
     if (!canSeePage('bookings', auth.get()?.role)) return;
     setFinanceOpen(false);
-    setActiveBookingId(id);
+    // Prefer the numeric rawId whenever the caller has it; a reference string
+    // is kept only as a lookup key and is resolved below before any fetch.
+    const rawId = bookingRawIdOf(id);
+    setActiveBookingId(rawId !== null ? rawId : (id && typeof id === 'object' ? (id.id ?? id.reference ?? null) : id));
   }, []);
   const handleCloseBooking = useCallback(() => {
     setActiveBookingId(null);
@@ -185,6 +207,30 @@ function Dashboard({ session }) {
   }, []);
   const awaitingBookings = useMemo(() => serverBookings.filter(b => b.status === 'awaiting'), [serverBookings]);
   const activeBooking = activeBookingId ? serverBookings.find(b => String(b.id) === String(activeBookingId) || String(b.rawId) === String(activeBookingId)) : null;
+  // The drawer fetches GET /bookings/{id}, which requires the numeric id.
+  // Resolve it from the loaded rows first, then by paging past the first 100
+  // when only a reference is known; never send the reference itself.
+  const [resolvedBookingRawId, setResolvedBookingRawId] = useState(null);
+  const [bookingResolveState, setBookingResolveState] = useState('idle'); // idle | searching | not-found
+  const knownBookingRawId = bookingRawIdOf(activeBookingId) ?? bookingRawIdOf(activeBooking?.rawId);
+  useEffect(() => {
+    if (!activeBookingId || knownBookingRawId !== null) {
+      setResolvedBookingRawId(null);
+      setBookingResolveState('idle');
+      return undefined;
+    }
+    let active = true;
+    setBookingResolveState('searching');
+    bookingsApi.findBookingRawIdByReference(String(activeBookingId))
+      .then(rawId => {
+        if (!active) return;
+        setResolvedBookingRawId(rawId);
+        setBookingResolveState(rawId === null ? 'not-found' : 'idle');
+      })
+      .catch(() => { if (active) setBookingResolveState('not-found'); });
+    return () => { active = false; };
+  }, [activeBookingId, knownBookingRawId]);
+  const activeBookingRawId = knownBookingRawId ?? resolvedBookingRawId;
 
   const closeMenu = useCallback(() => setIsMobileMenuOpen(false), []);
 
@@ -220,6 +266,13 @@ function Dashboard({ session }) {
       case 'audience': return <AudiencePage onOpenBooking={handleOpenBooking} />;
       case 'content': return <ContentPage />;
       case 'staff': return <StaffPage onOpenBooking={handleOpenBooking} />;
+      case 'airports': return <AirportsPage />;
+      case 'payment-instructions': return <PaymentInstructionsPage />;
+      case 'promotions': return <PromotionsPage />;
+      case 'coupons': return <CouponsPage />;
+      case 'room-seasons': return <RoomSeasonsPage />;
+      case 'room-availability': return <RoomAvailabilityPage />;
+      case 'app-versions': return <AppVersionsPage />;
       default:
         return <OverviewPage onOpenBooking={handleOpenBooking} onCreateBooking={() => setCreateBookingOpen(true)} onNavigate={handleNavigate} searchQuery={globalQuery} />;
     }
@@ -252,17 +305,23 @@ function Dashboard({ session }) {
         eyebrow={financeOpen ? 'تفاصيل الدفع' : 'تفاصيل الحجز'}
         title={activeBooking ? activeBooking.id : String(activeBookingId || '')}
       >
-        {activeBookingId && (financeOpen ? (
+        {activeBookingId && (activeBookingRawId === null ? (
+          <div className="ops-note" role="status">
+            {bookingResolveState === 'not-found'
+              ? 'تعذر العثور على هذا الحجز بالمرجع المذكور، ولا يمكن فتحه بإرسال المرجع إلى الخادم. افتحه من قائمة الحجوزات.'
+              : 'جارٍ البحث عن الحجز خارج أول 100 حجز محمّل…'}
+          </div>
+        ) : financeOpen ? (
           <PaymentDetailsModal
-            key={`fin-${activeBookingId}`}
-            bookingId={activeBooking?.rawId || activeBookingId}
+            key={`fin-${activeBookingRawId}`}
+            bookingId={activeBookingRawId}
             onBackToBooking={() => setFinanceOpen(false)}
             onNavigate={navFromDrawer}
           />
         ) : (
           <BookingDrawer
-            key={`bk-${activeBookingId}`}
-            bookingId={activeBooking?.rawId || activeBookingId}
+            key={`bk-${activeBookingRawId}`}
+            bookingId={activeBookingRawId}
             onOpenFinance={() => setFinanceOpen(true)}
             onNavigate={navFromDrawer}
           />

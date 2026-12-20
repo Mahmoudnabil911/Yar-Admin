@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { TableSkeleton } from '../../components/ui/Skeleton';
@@ -114,6 +116,7 @@ function InsightsError({ error, onRetry }) {
 
 export function InsightsReportsPanel() {
   const { showToast } = useToast();
+  const { lang } = usePrefs();
   const [filters, setFilters] = useState({
     platform: 'all',
     service_type: 'all',
@@ -132,7 +135,7 @@ export function InsightsReportsPanel() {
       const res = await audienceApi.getInsightsOverview({ ...filters, limit: 50 });
       setData(res);
     } catch (e) {
-      setError(e?.ar || e?.message || 'تعذر تحميل تقارير الجمهور.');
+      setError(errorText(e, lang, 'تعذر تحميل تقارير الجمهور.'));
     } finally {
       setLoading(false);
     }
@@ -152,9 +155,9 @@ export function InsightsReportsPanel() {
       a.download = `yar-insights-overview-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('تم تصدير تقرير التحليلات بنجاح.');
+      showToast({ ar: 'تم تصدير تقرير التحليلات بنجاح.', en: 'Analytics report exported successfully.' });
     } catch (e) {
-      showToast(e?.ar || e?.message || 'تعذر تصدير التقرير.', 'error');
+      showToast(errorText(e, lang, 'تعذر تصدير التقرير.'), 'error');
     } finally {
       setExporting(false);
     }
@@ -386,6 +389,7 @@ export function InsightsReportsPanel() {
 
 export function InsightsDemandPanel() {
   const { showToast } = useToast();
+  const { lang } = usePrefs();
   const [filters, setFilters] = useState({
     platform: 'all',
     service_type: 'all',
@@ -404,7 +408,7 @@ export function InsightsDemandPanel() {
       const res = await audienceApi.getInsightsDemand({ ...filters, limit: 25 });
       setData(res);
     } catch (e) {
-      setError(e?.ar || e?.message || 'تعذر تحميل تحليلات الطلب والاهتمامات.');
+      setError(errorText(e, lang, 'تعذر تحميل تحليلات الطلب والاهتمامات.'));
     } finally {
       setLoading(false);
     }
@@ -424,9 +428,9 @@ export function InsightsDemandPanel() {
       a.download = `yar-insights-demand-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('تم تصدير تقرير الطلب والاهتمامات بنجاح.');
+      showToast({ ar: 'تم تصدير تقرير الطلب والاهتمامات بنجاح.', en: 'Demand and interests report exported successfully.' });
     } catch (e) {
-      showToast(e?.ar || e?.message || 'تعذر تصدير التقرير.', 'error');
+      showToast(errorText(e, lang, 'تعذر تصدير التقرير.'), 'error');
     } finally {
       setExporting(false);
     }

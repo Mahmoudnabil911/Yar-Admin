@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { errorText } from '../i18n/errorText';
 import { Button } from '@/components/ui/button';
 import { Mail, Search, RefreshCw, X, Phone, Copy, ChevronLeft, ChevronRight, CheckCheck, MessageSquare } from 'lucide-react';
-import { useWords } from '../accounts/AccountUI';
+import { useT } from '../i18n/prefs';
 import { usePrefs } from '../i18n/prefs';
-import { currentAccount, assignmentUsers } from '../accounts/repository';
+import { currentAccount } from '../accounts/repository';
 import { assertCan } from '../auth/access';
 import { inboxApi } from '../services/api/inboxApi';
 import { ListRowsSkeleton } from '../components/ui/Skeleton';
-import { filterInquiries, INQUIRY_STATUSES, INQUIRY_CATEGORIES, eligibleAssignee } from './service';
+import { filterInquiries, INQUIRY_STATUSES, INQUIRY_CATEGORIES } from './service';
 import './inbox.css';
 
 export const statusWords = {
@@ -30,7 +31,7 @@ export const categoryWords = {
 };
 
 export default function InboxPage({ onNavigate, externalQuery = '' }) {
-  const t = useWords();
+  const t = useT();
   const { lang } = usePrefs();
   const user = currentAccount();
 
@@ -50,6 +51,11 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
   });
   const [page, setPage] = useState(1);
   const [note, setNote] = useState('');
+  const [replyKind, setReplyKind] = useState('customer'); // 'customer' | 'internal'
+  const [followupInput, setFollowupInput] = useState('');
+  const [staffOptions, setStaffOptions] = useState([]);
+  const [staffOptionsLoaded, setStaffOptionsLoaded] = useState(false);
+  const [staffOptionsError, setStaffOptionsError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const unavailable = t('تعذر معالجة الطلب حالياً. يرجى المحاولة مرة أخرى.', 'Unable to process request. Please try again.');
@@ -65,7 +71,10 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
       if (!stillActive()) return;
       const rawItems = res?.items || [];
       const next = rawItems.map((r) => {
-        const cName = r.customer_name || r.name || r.customer || (r.id ? `عميل #${r.id}` : 'عميل');
+        const cName = r.full_name || r.customer_name || r.name || r.customer || (r.id ? `عميل #${r.id}` : 'عميل');
+        const serverMessages = Array.isArray(r.messages) ? r.messages : (Array.isArray(r.replies) ? r.replies : []);
+        const firstMessage = r.message || r.body || serverMessages[0]?.body || serverMessages[0]?.content || '';
+        const assignedRaw = r.assigned_to ?? r.assignedTo ?? null;
         return {
           id: r.id,
           reference: r.reference || `INQ-${String(r.id || '').padStart(4, '0')}`,
@@ -73,38 +82,47 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
           fullNameEn: cName,
           subject: r.subject || t('استفسار بدون عنوان', 'Untitled Inquiry'),
           subjectEn: r.subject || 'Untitled Inquiry',
-          message: r.message || r.body || '',
-          messageEn: r.message || r.body || '',
+          message: firstMessage,
+          messageEn: firstMessage,
           category: r.category || 'general',
           status: r.status || 'new',
-          email: r.customer_email || r.email || '',
+          email: r.contact_email || r.customer_email || r.email || '',
           phoneE164: r.customer_phone || r.phone || '',
           readBy: Array.isArray(r.read_by) ? r.read_by : (Array.isArray(r.readBy) ? r.readBy : []),
-          assignedTo: r.assigned_to || r.assignedTo || null,
+          // Server read/follow-up state (API 202/203); null = list did not report it.
+          read: typeof r.read === 'boolean' ? r.read : (typeof r.is_read === 'boolean' ? r.is_read : null),
+          followupAt: r.followup_at || null,
+          assignedTo: assignedRaw === null || assignedRaw === '' ? null : String(assignedRaw),
           createdAt: r.created_at || r.createdAt || r.at || new Date().toISOString(),
           updatedAt: r.updated_at || r.updatedAt || r.created_at || r.at || new Date().toISOString(),
           notes: Array.isArray(r.notes)
             ? r.notes
-            : (Array.isArray(r.replies)
-                ? r.replies.map(reply => ({
-                    id: reply.id || reply.message_id || Math.random(),
-                    author: reply.author || reply.author_name || (reply.internal ? t('ملاحظة داخلية', 'Internal note') : t('رد', 'Reply')),
-                    content: reply.content || reply.body || '',
-                    at: reply.at || reply.created_at || new Date().toISOString(),
-                  }))
-                : []),
+            : serverMessages.map(reply => ({
+                id: reply.id || reply.message_id || Math.random(),
+                author: reply.author || reply.author_name || (reply.internal ? t('ملاحظة داخلية', 'Internal note') : t('رد', 'Reply')),
+                content: reply.content || reply.body || '',
+                internal: reply.internal === true,
+                at: reply.at || reply.created_at || new Date().toISOString(),
+              })),
           activity: Array.isArray(r.activity) ? r.activity : [],
           bookingReference: r.booking_id ? String(r.booking_id) : (r.booking_reference || null),
         };
       });
 
       if (!stillActive()) return;
-      setRows(next);
+      setRows((prev) => next.map((row) => {
+        const old = prev.find((item) => String(item.id) === String(row.id));
+        return {
+          ...row,
+          read: row.read ?? old?.read ?? null,
+          followupAt: row.followupAt ?? old?.followupAt ?? null,
+        };
+      }));
       setSelected((curr) => (next.some(item => String(item.id) === String(curr)) ? curr : (next[0]?.id || null)));
     } catch (err) {
       if (!stillActive()) return;
       console.error('Failed to load inquiries:', err);
-      setError(err?.ar || err?.message || unavailable);
+      setError(errorText(err, lang, unavailable));
     } finally {
       if (stillActive()) setLoading(false);
     }
@@ -122,7 +140,26 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
     setFilters((v) => ({ ...v, query: externalQuery }));
   }, [externalQuery]);
 
-  const users = assignmentUsers().filter((u) => eligibleAssignee(assignmentUsers(), u.id));
+  // Assignees come from the server (API 090), never from local storage.
+  useEffect(() => {
+    let active = true;
+    inboxApi.getStaffOptions()
+      .then((res) => {
+        if (!active) return;
+        setStaffOptions(res.items || []);
+        setStaffOptionsError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStaffOptions([]);
+        setStaffOptionsError(errorText(err, lang, t('تعذر جلب قائمة المسؤولين من الخادم.', 'Could not load assignees from the server.')));
+      })
+      .finally(() => { if (active) setStaffOptionsLoaded(true); });
+    return () => { active = false; };
+  }, []);
+
+  const users = staffOptions;
+  const staffUnavailable = staffOptionsLoaded && users.length === 0;
   const list = filterInquiries(rows, { ...filters, userId: user?.id });
   const detail = rows.find((r) => String(r.id) === String(selected));
   const pages = Math.max(1, Math.ceil(list.length / 15));
@@ -153,22 +190,106 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
       await load();
     } catch (err) {
       console.error('Inquiry action failed:', err);
-      setError(err?.ar || err?.message || unavailable);
+      setError(errorText(err, lang, unavailable));
     } finally {
       setBusy(false);
     }
   }
 
-  function open(r) {
-    setSelected(r.id);
-    if (!r.readBy?.includes(user?.id)) {
-      setRows((prev) =>
-        prev.map((row) =>
-          row.id === r.id ? { ...row, readBy: [...(row.readBy || []), user?.id].filter(Boolean) } : row
-        )
-      );
+  function mergeManagement(id, data) {
+    if (!data || typeof data !== 'object') return;
+    setRows((prev) => prev.map((row) => {
+      if (String(row.id) !== String(id)) return row;
+      const assignedRaw = data.assigned_to ?? data.assignedTo;
+      return {
+        ...row,
+        read: typeof data.read === 'boolean' ? data.read : row.read,
+        followupAt: 'followup_at' in data ? (data.followup_at || null) : row.followupAt,
+        assignedTo: assignedRaw === undefined ? row.assignedTo : (assignedRaw === null ? null : String(assignedRaw)),
+        message: data.message || row.message,
+        notes: Array.isArray(data.messages)
+          ? data.messages.map(reply => ({
+              id: reply.id || reply.message_id || Math.random(),
+              author: reply.author || reply.author_name || (reply.internal ? t('ملاحظة داخلية', 'Internal note') : t('رد', 'Reply')),
+              content: reply.content || reply.body || '',
+              internal: reply.internal === true,
+              at: reply.at || reply.created_at || new Date().toISOString(),
+            }))
+          : row.notes,
+      };
+    }));
+  }
+
+  // API 203: assignment / read state / follow-up are saved on the server.
+  async function updateManagement(id, payload, permission) {
+    setBusy(true);
+    setError('');
+    try {
+      assertCan(permission);
+      const updated = await inboxApi.updateInquiryManagement(id, payload);
+      mergeManagement(id, updated);
+      // The PATCH response is authoritative for the fields it returns; apply
+      // the requested values too in case a field is omitted from the echo.
+      mergeManagement(id, {
+        ...payload,
+        assigned_to: 'assigned_to' in payload ? payload.assigned_to : undefined,
+      });
+      return true;
+    } catch (err) {
+      console.error('Inquiry management update failed:', err);
+      setError(errorText(err, lang, unavailable));
+      return false;
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function open(r) {
+    setSelected(r.id);
+    try {
+      // API 202 carries read/assigned/follow-up that the list may omit.
+      const detailData = await inboxApi.getInquiry(r.id);
+      mergeManagement(r.id, detailData);
+      if (detailData?.read !== true) {
+        await updateManagement(r.id, { read: true }, 'inquiry.read');
+      }
+    } catch (err) {
+      if (r.read !== true) {
+        await updateManagement(r.id, { read: true }, 'inquiry.read');
+      } else {
+        setError(errorText(err, lang, unavailable));
+      }
+    }
+  }
+
+  // The initially selected inquiry was never clicked: fetch its server
+  // read/assigned/follow-up state (API 202) without marking it read.
+  useEffect(() => {
+    if (!detail || detail.read !== null) return undefined;
+    let active = true;
+    inboxApi.getInquiry(detail.id)
+      .then((detailData) => { if (active) mergeManagement(detail.id, detailData); })
+      .catch(() => {});
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.id, detail?.read]);
+
+  // Keep the follow-up input in sync with the selected inquiry.
+  useEffect(() => {
+    if (!detail?.followupAt) {
+      setFollowupInput('');
+      return;
+    }
+    const parsed = new Date(detail.followupAt);
+    if (Number.isNaN(parsed.getTime())) {
+      setFollowupInput('');
+      return;
+    }
+    const pad = (n) => String(n).padStart(2, '0');
+    setFollowupInput(
+      `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`,
+    );
+  }, [detail?.id, detail?.followupAt]);
 
   return (
     <section className="inbox-page" data-no-translate>
@@ -195,10 +316,16 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
         </p>
       )}
 
-      <div className="inbox-demo-label">
+      <div className="inbox-source-label">
         <Mail size={15} />
         <span>{t('• بيانات حية ومباشرة من الخادم', '• Live server data')}</span>
       </div>
+
+      {staffUnavailable && (
+        <p role="status" className="inbox-notice">
+          {staffOptionsError || t('لا توجد قائمة مسؤولين متاحة من الخادم حاليًا، لذلك إسناد الرسائل معطّل حتى تتوفر القائمة.', 'No assignee list is available from the server, so assignment is disabled until it loads.')}
+        </p>
+      )}
 
       <div className={`inbox-workspace ${detail ? 'has-detail' : ''}`}>
         <nav className="inbox-folders" aria-label={t('مجلدات الرسائل', 'Inquiry Folders')}>
@@ -315,7 +442,7 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
                 <Button
                   key={r.id}
                   variant="ghost"
-                  className={`inquiry-row ${r.readBy?.includes(user?.id) ? '' : 'unread'} ${
+                  className={`inquiry-row ${r.read === false ? 'unread' : ''} ${
                     String(selected) === String(r.id) ? 'selected' : ''
                   }`}
                   onClick={() => open(r)}
@@ -390,24 +517,13 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  const hasRead = detail.readBy?.includes(user?.id);
-                  setRows((prev) =>
-                    prev.map((row) =>
-                      row.id === detail.id
-                        ? {
-                            ...row,
-                            readBy: hasRead
-                              ? (row.readBy || []).filter((id) => id !== user?.id)
-                              : [...(row.readBy || []), user?.id].filter(Boolean),
-                          }
-                        : row
-                    )
-                  );
-                }}
+                disabled={busy}
+                onClick={() => updateManagement(detail.id, { read: detail.read !== true }, 'inquiry.read')}
               >
                 <CheckCheck />
-                {t('تغيير حالة القراءة', 'Toggle Read State')}
+                {detail.read === true
+                  ? t('تعليم كغير مقروءة على الخادم', 'Mark Unread on Server')
+                  : t('تعليم كمقروءة على الخادم', 'Mark Read on Server')}
               </Button>
 
               {detail.phoneE164 && (
@@ -471,16 +587,23 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
             <label>
               {t('المسؤول', 'Assignee')}
               <select
-                disabled={busy}
+                disabled={busy || staffUnavailable}
                 value={detail.assignedTo || ''}
                 onChange={(e) => {
-                  const val = e.target.value || null;
-                  setRows((prev) =>
-                    prev.map((row) => (row.id === detail.id ? { ...row, assignedTo: val } : row))
+                  const val = e.target.value;
+                  updateManagement(
+                    detail.id,
+                    { assigned_to: val ? Number(val) : null },
+                    'inquiry.assign',
                   );
                 }}
               >
                 <option value="">{t('غير مسندة', 'Unassigned')}</option>
+                {detail.assignedTo && !users.some((u) => String(u.id) === String(detail.assignedTo)) && (
+                  <option value={detail.assignedTo}>
+                    {t(`مسؤول حالي #${detail.assignedTo} (غير موجود في قائمة الخادم)`, `Current assignee #${detail.assignedTo} (not in server list)`)}
+                  </option>
+                )}
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
@@ -488,13 +611,61 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
                 ))}
               </select>
             </label>
+            {staffUnavailable && (
+              <p className="inbox-notice" role="status">
+                {t('الإسناد معطّل: قائمة المسؤولين من الخادم غير متاحة حاليًا.', 'Assignment is disabled: the server assignee list is unavailable.')}
+              </p>
+            )}
 
-            {/* API 122: Internal Notes & Replies */}
-            <h3>{t('ملاحظات داخلية وردود الدعم', 'Internal Notes & Replies')}</h3>
+            <label>
+              {t('موعد المتابعة', 'Follow-up Time')}
+              <input
+                type="datetime-local"
+                value={followupInput}
+                disabled={busy}
+                onChange={(e) => setFollowupInput(e.target.value)}
+              />
+            </label>
+            <p className="inbox-notice" role="status">
+              {detail.followupAt
+                ? t(`المتابعة المحفوظة على الخادم: ${date(detail.followupAt)}`, `Follow-up saved on server: ${date(detail.followupAt)}`)
+                : t('لا يوجد موعد متابعة محفوظ على الخادم لهذه الرسالة.', 'No follow-up time is saved on the server for this inquiry.')}
+            </p>
+            <div className="inbox-detail-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !followupInput}
+                onClick={() => {
+                  const parsed = new Date(followupInput);
+                  if (Number.isNaN(parsed.getTime())) {
+                    setError(t('اختر موعد متابعة صحيحًا.', 'Choose a valid follow-up time.'));
+                    return;
+                  }
+                  updateManagement(detail.id, { followup_at: parsed.toISOString() }, 'inquiry.followup');
+                }}
+              >
+                {t('حفظ المتابعة على الخادم', 'Save Follow-up on Server')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !detail.followupAt}
+                onClick={() => updateManagement(detail.id, { followup_at: null }, 'inquiry.followup')}
+              >
+                {t('إلغاء المتابعة', 'Clear Follow-up')}
+              </Button>
+            </div>
+
+            {/* API 122: customer reply (internal=false) or internal note (internal=true) */}
+            <h3>{t('الردود والملاحظات الداخلية', 'Replies & Internal Notes')}</h3>
             {Array.isArray(detail.notes) && detail.notes.length > 0 ? (
               detail.notes.map((n) => (
                 <article key={n.id || Math.random()}>
                   <strong>{n.author}</strong>
+                  <span>{n.internal
+                    ? t('ملاحظة داخلية — لا يراها العميل', 'Internal note — not visible to the customer')
+                    : t('رد للعميل', 'Customer reply')}</span>
                   <time>{date(n.at)}</time>
                   <p>{n.content}</p>
                 </article>
@@ -512,24 +683,53 @@ export default function InboxPage({ onNavigate, externalQuery = '' }) {
                 action('inquiry.note', async () => {
                   await inboxApi.replyToInquiry(detail.id, {
                     body: note.trim(),
-                    internal: true,
+                    internal: replyKind === 'internal',
                   });
                   setNote('');
                 });
               }}
             >
+              <fieldset disabled={busy}>
+                <legend>{t('نوع الرسالة', 'Message Type')}</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="inbox-reply-kind"
+                    value="customer"
+                    checked={replyKind === 'customer'}
+                    onChange={() => setReplyKind('customer')}
+                  />
+                  {t('رد للعميل — يصل إلى العميل', 'Reply to Customer — sent to the customer')}
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="inbox-reply-kind"
+                    value="internal"
+                    checked={replyKind === 'internal'}
+                    onChange={() => setReplyKind('internal')}
+                  />
+                  {t('ملاحظة داخلية — للفريق فقط ولا يراها العميل', 'Internal Note — team only, not visible to the customer')}
+                </label>
+              </fieldset>
               <textarea
-                aria-label={t('ملاحظة داخلية', 'Internal Note')}
+                aria-label={replyKind === 'internal' ? t('ملاحظة داخلية', 'Internal Note') : t('رد للعميل', 'Reply to Customer')}
                 maxLength={4000}
                 required
-                placeholder={t('اكتب ملاحظة داخلية أو رد دعم لحفظه على الخادم...', 'Write internal note or reply to save to server...')}
+                placeholder={replyKind === 'internal'
+                  ? t('اكتب ملاحظة داخلية للفريق فقط...', 'Write an internal note for the team only...')
+                  : t('اكتب الرد الذي سيصل إلى العميل...', 'Write the reply that will be sent to the customer...')}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 disabled={busy}
               />
               <Button disabled={busy || !note.trim()} type="submit">
                 <MessageSquare />
-                {busy ? t('جاري الإرسال...', 'Sending...') : t('إضافة ملاحظة على الخادم', 'Add Note to Server')}
+                {busy
+                  ? t('جاري الإرسال...', 'Sending...')
+                  : replyKind === 'internal'
+                    ? t('حفظ الملاحظة الداخلية', 'Save Internal Note')
+                    : t('إرسال الرد للعميل', 'Send Reply to Customer')}
               </Button>
             </form>
 

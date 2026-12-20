@@ -1,45 +1,24 @@
 import { audienceData as D, behaviorData as B } from '../models';
+import { UNAVAILABLE_NOTICE, unavailableError, purgeLegacyBusinessData } from './unavailable';
 
-const STORAGE = 'YAR_ADMIN_AUDIENCE_STATUS_V1';
+// Server-only audience/behavior access. Reports come from the backend
+// (audience API 115, behavior API 118, insights API 168-171); this module
+// holds no audience records of its own, so reports over its empty dataset
+// are empty and status writes fail explicitly. Suspending a customer
+// account has no dedicated endpoint in the collection (nearest: users
+// API 094 for staff/admin accounts, customers API 205-206 are read-only).
+purgeLegacyBusinessData();
+
+const EMPTY_AUDIENCE = { users: [], sessions: [] };
+const EMPTY_BEHAVIOR = { sessions: [], events: [], campaigns: [], offers: [] };
 
 class AudienceStorage {
   constructor() {
     this.today = D.today();
-    this.data = D.createDemo(this.today);
-    this.behaviorDemo = B.createDemo(this.data, this.today);
+    this.data = EMPTY_AUDIENCE;
     this.statuses = {};
-    this.notice = '';
+    this.notice = UNAVAILABLE_NOTICE;
     this.listeners = new Set();
-    this.init();
-  }
-
-  init() {
-    try {
-      const raw = localStorage.getItem(STORAGE);
-      if (raw !== null) {
-        const saved = JSON.parse(raw);
-        if (saved?.version === 1 && saved.statuses && typeof saved.statuses === 'object') {
-          const userIds = new Set(this.data.users.map(u => u.id));
-          for (const [id, status] of Object.entries(saved.statuses)) {
-            if (userIds.has(id) && ['active', 'suspended'].includes(status)) {
-              this.statuses[id] = status;
-            }
-          }
-        }
-      }
-    } catch {
-      this.notice = 'تعذر قراءة حالات المستخدمين المحلية. تُعرض حالات بيانات المثال الأساسية.';
-    }
-  }
-
-  persist() {
-    try {
-      localStorage.setItem(STORAGE, JSON.stringify({ version: 1, statuses: this.statuses }));
-      this.notify();
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   subscribe(listener) {
@@ -53,41 +32,38 @@ class AudienceStorage {
     }
   }
 
-  setStatus(userId, status) {
-    if (!['active', 'suspended'].includes(status)) return;
-    this.statuses[userId] = status;
-    this.persist();
+  setStatus() {
+    throw unavailableError('تغيير حالة حسابات الجمهور غير متاح حاليًا؛ لا توجد نقطة نهاية مخصصة في الكوليكشن.');
   }
 
   getEffectiveStatus(user) {
-    return this.statuses[user?.id] || user?.status || 'active';
+    return user?.status || 'active';
   }
 
   getAllStatuses() {
-    return { ...this.statuses };
+    return {};
   }
 
-  getRawDemoData() {
+  getRawData() {
     return this.data;
   }
 
+  getBehaviorData() {
+    return EMPTY_BEHAVIOR;
+  }
+
+  // Compatibility alias for existing callers; returns the same empty,
+  // server-less dataset (never generated records).
   getBehaviorFixture() {
-    if (!this.behaviorDemo) {
-      this.behaviorDemo = B.createDemo(this.data, this.today);
-    }
-    return this.behaviorDemo;
+    return this.getBehaviorData();
   }
 
   getUsers(filters = {}) {
-    return D.listUsers(this.data, { ...filters, statuses: this.statuses });
+    return D.listUsers(this.data, filters);
   }
 
   getUserDetail(userId) {
-    const detail = D.userDetail(this.data, userId);
-    if (detail?.user && this.statuses[userId]) {
-      detail.user.status = this.statuses[userId];
-    }
-    return detail;
+    return D.userDetail(this.data, userId);
   }
 
   getAudienceReport(period) {
@@ -95,7 +71,7 @@ class AudienceStorage {
   }
 
   getBehaviorReport(filters) {
-    return B.report(this.getBehaviorFixture(), filters);
+    return B.report(this.getBehaviorData(), filters);
   }
 }
 

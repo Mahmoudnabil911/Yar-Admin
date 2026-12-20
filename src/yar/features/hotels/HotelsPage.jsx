@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { MapPin, ChevronDown, X } from 'lucide-react';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import HotelEditor from './HotelEditor';
@@ -151,6 +152,7 @@ export function HotelsPage({
   const onBack = propOnBack || (() => setLocalEditId(null));
 
   const toast = useToast();
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
 
   // Live state
@@ -185,7 +187,7 @@ export function HotelsPage({
       setRooms(roomsRes.items || []);
       setRoomRates(ratesRes.items || []);
     } catch (err) {
-      const msg = err?.ar || (err instanceof Error ? err.message : 'تعذر تحميل بيانات الفنادق.');
+      const msg = errorText(err, lang, 'تعذر تحميل بيانات الفنادق.');
       setErrorMsg(msg);
     } finally {
       setIsLoading(false);
@@ -267,10 +269,10 @@ export function HotelsPage({
     try {
       const nextPublished = !hotel.published;
       await catalogAdminApi.updateHotel(hotel.id, { published: nextPublished });
-      toast(nextPublished ? `تم نشر ${hotel.name}.` : `تم تحويل ${hotel.name} إلى مسودة.`);
+      toast(nextPublished ? { ar: `تم نشر ${hotel.name}.`, en: `${hotel.name} published.` } : { ar: `تم تحويل ${hotel.name} إلى مسودة.`, en: `${hotel.name} moved to draft.` });
       await fetchLiveHotels();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشر.'));
+      toast(errorText(err, lang, 'تعذر تحديث حالة النشر.'));
     }
   };
 
@@ -278,10 +280,10 @@ export function HotelsPage({
     try {
       const nextActive = !hotel.active;
       await catalogAdminApi.updateHotel(hotel.id, { active: nextActive });
-      toast(nextActive ? `تم تفعيل ${hotel.name}.` : `تم تعطيل ${hotel.name}.`);
+      toast(nextActive ? { ar: `تم تفعيل ${hotel.name}.`, en: `${hotel.name} enabled.` } : { ar: `تم تعطيل ${hotel.name}.`, en: `${hotel.name} disabled.` });
       await fetchLiveHotels();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشاط.'));
+      toast(errorText(err, lang, 'تعذر تحديث حالة النشاط.'));
     }
   };
 

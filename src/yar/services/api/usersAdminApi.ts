@@ -5,6 +5,7 @@
  * - POST  /api/v1/admin/users                (API 093 | إنشاء موظف أو مدير عبر OTP)
  * - PATCH /api/v1/admin/users/{user_id}      (API 094 | تعديل بيانات المستخدم)
  * - GET   /api/v1/admin/account-audit/{id}   (API 207 | سجل تدقيق الحساب)
+ * - GET   /api/v1/admin/otp/status           (API 091 | حالة إعداد واتساب/OTP)
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
@@ -52,7 +53,24 @@ async function parseEnvelope<T>(res: Response, fallbackMsg: string): Promise<T> 
   return parseApiResponse<T>(res, fallbackMsg);
 }
 
+export interface OtpStatusData {
+  provider?: string;
+  configured?: boolean;
+  otp_valid_seconds?: number;
+  resend_cooldown_seconds?: number;
+  max_verify_attempts?: number;
+  challenges?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
 export const usersAdminApi = {
+  /** API 091 | GET /api/v1/admin/otp/status */
+  async getOtpStatus(): Promise<OtpStatusData> {
+    const res = await fetchWithAuth(`${getApiBaseUrl()}/api/v1/admin/otp/status`, {
+      method: 'GET',
+    });
+    return parseEnvelope<OtpStatusData>(res, 'تعذر جلب حالة إعداد واتساب وOTP من الخادم.');
+  },
   /** API 092 | GET /api/v1/admin/users */
   async listUsers(): Promise<{ items: BackendAdminUser[] }> {
     const res = await fetchWithAuth(`${getApiBaseUrl()}/api/v1/admin/users`, {
@@ -95,7 +113,9 @@ export const usersAdminApi = {
     const body: Record<string, unknown> = {};
     if (payload.name !== undefined) body.name = String(payload.name).trim();
     if (payload.active !== undefined) body.active = Boolean(payload.active);
-    if (payload.role !== undefined) body.role = payload.role;
+    if (payload.role === 'admin' || payload.role === 'booking_employee') {
+      body.role = payload.role;
+    }
 
     const res = await fetchWithAuth(
       `${getApiBaseUrl()}/api/v1/admin/users/${encodeURIComponent(userId)}`,

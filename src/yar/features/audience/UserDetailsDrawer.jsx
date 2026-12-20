@@ -47,9 +47,34 @@ export default function UserDetailsDrawer({ user, onClose, onToggleActive }) {
         </div>
         <div className="detail-line">
           <span>عدد الحجوزات</span>
-          <strong>{user.bookingCount ?? '—'}</strong>
+          <strong>{user.bookingCount ?? user.bookings_total ?? '—'}</strong>
         </div>
+        {user.city && (
+          <div className="detail-line">
+            <span>المدينة</span>
+            <strong>{user.city}</strong>
+          </div>
+        )}
+        {user.email && (
+          <div className="detail-line">
+            <span>البريد الإلكتروني</span>
+            <strong><bdi>{user.email}</bdi></strong>
+          </div>
+        )}
       </section>
+      {Array.isArray(user.bookings) && user.bookings.length > 0 && (
+        <section className="drawer-section">
+          <h4>حجوزات العميل</h4>
+          <ul>
+            {user.bookings.slice(0, 20).map((booking) => (
+              <li key={booking.id}>
+                <bdi>{booking.reference || `#${booking.id}`}</bdi> · {booking.service_type || '—'} ·{' '}
+                {booking.state || '—'}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="aud-detail-note">تفاصيل الحساب المتاحة مقتصرة على الحقول التي يعيدها الخادم.</p>
       <div className="aud-status-action">
         <p>تغيير الحالة يُحفظ في الخادم ويؤدي إلى إبطال جلسات المستخدم.</p>

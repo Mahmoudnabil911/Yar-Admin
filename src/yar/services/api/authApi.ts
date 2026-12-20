@@ -3,6 +3,15 @@
  * Base URL: https://yar-odoo.samaalrosha.com
  */
 import { ApiAuthError, parseApiResponse, normalizeFetchError } from './apiError';
+// @ts-expect-error -- plain JS module from the YAR app
+import { currentLang } from '../../i18n/prefs.js';
+
+/** Tell the backend which UI language is active (single-language replies
+ *  are then shown as-is; see i18n/errorText.js). Caller headers win. */
+export function withAcceptLanguage(headers: Record<string, string> = {}): Record<string, string> {
+  if (headers['Accept-Language'] || headers['accept-language']) return headers;
+  return { ...headers, 'Accept-Language': currentLang() };
+}
 export { ApiAuthError, parseApiResponse, normalizeFetchError, getApiErrorMessage } from './apiError';
 
 export interface BilingualMessage {
@@ -154,7 +163,7 @@ export async function requestTokenRefresh(overrideRefreshToken?: string): Promis
       const baseUrl = getApiBaseUrl();
       const res = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withAcceptLanguage({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
 
@@ -227,7 +236,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
     if (!h['Content-Type'] && !h['content-type'] && !(options.body instanceof FormData)) {
       h['Content-Type'] = 'application/json';
     }
-    return h;
+    return withAcceptLanguage(h);
   };
 
   const method = (options.method || 'GET').toUpperCase();
@@ -239,7 +248,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
   // If an identical GET/HEAD request is already in-flight, await the same promise
   // and return a cloned Response. This completely prevents duplicate requests in the Network tab.
   const canDedupe = canRetry && !options.signal;
-  const dedupeKey = canDedupe ? `${method}:${url}:${token || ''}` : null;
+  const dedupeKey = canDedupe ? `${method}:${url}:${token || ''}:${currentLang()}` : null;
 
   if (dedupeKey && inFlightGets.has(dedupeKey)) {
     const existing = inFlightGets.get(dedupeKey)!;
@@ -346,7 +355,12 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
 
     async function fetchPublic(url: string, init: RequestInit): Promise<Response> {
       try {
-        return await fetch(url, init);
+        const headers = withAcceptLanguage(
+          init.headers && typeof init.headers === 'object' && !Array.isArray(init.headers) && !(init.headers instanceof Headers)
+            ? (init.headers as Record<string, string>)
+            : {}
+        );
+        return await fetch(url, { ...init, headers });
       } catch (err) {
         throw normalizeFetchError(err);
       }
@@ -403,10 +417,10 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
           if (overrideToken) {
             res = await fetch(url, {
               method: 'GET',
-              headers: {
+              headers: withAcceptLanguage({
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${overrideToken}`,
-              },
+              }),
             });
           } else {
             res = await fetchWithAuth(url, {
@@ -451,10 +465,11 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
           if (token) {
             await fetch(`${baseUrl}/api/v1/auth/logout`, {
               method: 'POST',
-              headers: {
+              body: JSON.stringify({}),
+              headers: withAcceptLanguage({
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${token}`,
-              },
+              }),
             });
           }
         } catch (err) {
@@ -553,6 +568,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
         const baseUrl = getApiBaseUrl();
         const res = await fetchWithAuth(`${baseUrl}/api/v1/auth/socket-ticket`, {
           method: 'POST',
+          body: JSON.stringify({}),
         });
         return await handleResponse<GenericDataResponse | null>(res);
       },

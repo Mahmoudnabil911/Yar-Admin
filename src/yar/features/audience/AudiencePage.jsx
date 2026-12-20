@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { useSearchParams } from '../../lib/router';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
-import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { usersAdminApi } from '../../services/api/usersAdminApi';
 import { audienceApi } from '../../services/api/audienceApi';
 import UserDetailsDrawer from './UserDetailsDrawer';
 import { InsightsReportsPanel, InsightsDemandPanel } from './AudienceInsightsPanels';
@@ -40,10 +42,14 @@ function ErrorState({ error, retry, title = 'تعذر جلب البيانات' }
 export default function AudiencePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
+  const { lang } = usePrefs();
   const tabParam = searchParams.get('audienceTab');
   const [tab, setTab] = useState(tabs.some((item) => item.key === tabParam) ? tabParam : 'users');
   const [users, setUsers] = useState([]);
   const [audience, setAudience] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [visitors, setVisitors] = useState(null);
+  const [visitorsError, setVisitorsError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -56,14 +62,36 @@ export default function AudiencePage() {
     setLoading(true);
     setError('');
     try {
-      const [directory, audienceResult] = await Promise.all([
-        catalogAdminApi.getUsers(true),
-        audienceApi.getAudience(300),
-      ]);
-      setUsers(itemsOf(directory));
-      setAudience(itemsOf(audienceResult));
+      // Each source fails independently: one rejected request must not hide
+      // the data the others returned.
+      const [directory, audienceResult, customersResult, visitorsResult] =
+        await Promise.allSettled([
+          usersAdminApi.listUsers(),
+          audienceApi.getAudience(300),
+          audienceApi.getCustomers({ limit: 100, offset: 0 }),
+          audienceApi.getInsightsAudience({ limit: 20, page: 1 }),
+        ]);
+      let firstError = null;
+      if (directory.status === 'fulfilled') setUsers(itemsOf(directory.value));
+      else firstError = directory.reason;
+      if (audienceResult.status === 'fulfilled') {
+        setAudience(itemsOf(audienceResult.value));
+      } else firstError = firstError || audienceResult.reason;
+      if (customersResult.status === 'fulfilled') {
+        setCustomers(customersResult.value.items || []);
+      } else firstError = firstError || customersResult.reason;
+      if (visitorsResult.status === 'fulfilled') {
+        setVisitors(visitorsResult.value);
+        setVisitorsError('');
+      } else {
+        setVisitors(null);
+        setVisitorsError(errorText(visitorsResult.reason, lang, 'غير متاح حاليًا'));
+      }
+      if (firstError) {
+        setError(errorText(firstError, lang, 'تعذر جلب البيانات من الخادم.'));
+      }
     } catch (e) {
-      setError(e?.ar || e?.message || 'تعذر جلب البيانات من الخادم.');
+      setError(errorText(e, lang, 'تعذر جلب البيانات من الخادم.'));
     } finally {
       setLoading(false);
     }
@@ -103,15 +131,12 @@ export default function AudiencePage() {
     });
   }, [dashboardUsers, query, role, active]);
 
-  // Tab 2: App Users & Customers (Customers from API 115 & API 092)
+  // Tab 2: App customers from API 205, enriched with API 115 summaries.
   const appCustomers = useMemo(() => {
     const byId = new Map();
-    // Start with customers from API 092
-    users
-      .filter((u) => u.role === 'customer' || !u.role)
-      .forEach((u) => {
-        byId.set(idOf(u), { ...u });
-      });
+    customers.forEach((u) => {
+      byId.set(idOf(u), { ...u, role: 'customer' });
+    });
     // Merge or append customer audience summaries from API 115
     audience.forEach((item) => {
       const id = idOf(item);
@@ -128,7 +153,7 @@ export default function AudiencePage() {
       });
     });
     return Array.from(byId.values());
-  }, [users, audience]);
+  }, [customers, audience]);
 
   const filteredAppCustomers = useMemo(() => {
     return appCustomers.filter((customer) => {
@@ -157,14 +182,39 @@ export default function AudiencePage() {
     });
   };
 
+  // API 206: customer details + bookings when a customer drawer opens.
+  useEffect(() => {
+    if (!selected || selected.role !== 'customer' || selected.bookings) return undefined;
+    let active = true;
+    audienceApi
+      .getCustomer(idOf(selected), { limit: 50, offset: 0 })
+      .then((details) => {
+        if (!active) return;
+        setSelected((current) =>
+          current && idOf(current) === idOf(selected)
+            ? {
+                ...current,
+                ...details,
+                role: 'customer',
+                bookingCount: details.bookings_total ?? current.bookingCount,
+              }
+            : current,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selected]);
+
   const updateSelected = async (patch) => {
     try {
       await audienceApi.updateUser(idOf(selected), patch);
-      showToast('تم تحديث المستخدم في الخادم.');
+      showToast({ ar: 'تم تحديث المستخدم في الخادم.', en: 'User updated on the server.' });
       await loadData();
       setSelected((current) => (current ? { ...current, ...patch } : current));
     } catch (e) {
-      showToast(e?.ar || e?.message || 'تعذر تحديث المستخدم.', 'error');
+      showToast(errorText(e, lang, 'تعذر تحديث المستخدم.'), 'error');
     }
   };
 
@@ -379,6 +429,45 @@ export default function AudiencePage() {
               <button className="button secondary" type="button" onClick={loadData} disabled={loading}>
                 <i className={loading ? 'animate-spin' : undefined}><Icon name="refresh" /></i> {loading ? 'جاري التحميل...' : 'تحديث'}
               </button>
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <h3>نشاط الزوار</h3>
+              {visitorsError ? (
+                <p className="ops-note" role="alert">{visitorsError}</p>
+              ) : visitors ? (
+                <>
+                  <p className="ops-note">
+                    جلسات مجهولة: {count(visitors.anonymous_sessions)} · حسابات نشطة:{' '}
+                    {count(visitors.accounts_total)}
+                    {visitors.period?.from
+                      ? ` · الفترة ${visitors.period.from} ← ${visitors.period.to || ''}`
+                      : ''}
+                  </p>
+                  {(visitors.guest_sessions_by_platform || []).length > 0 && (
+                    <p className="ops-note">
+                      زوار حسب المنصة:{' '}
+                      {visitors.guest_sessions_by_platform
+                        .map((row) => `${row.platform}: ${count(row.sessions)}`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                  {(visitors.accounts || []).length > 0 && (
+                    <ul>
+                      {visitors.accounts.slice(0, 10).map((account) => (
+                        <li key={account.user_id}>
+                          {account.name} · جلسات {count(account.sessions)}
+                          {account.primary_interest_service
+                            ? ` · الاهتمام ${account.primary_interest_service}`
+                            : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <p className="ops-note">غير متاح حاليًا</p>
+              )}
             </div>
 
             <div className="aud-user-filters">

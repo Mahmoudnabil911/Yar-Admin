@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { pricingStorage } from '../../services/storage/pricingStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { pricingEngine as E } from '../../services/models';
@@ -71,7 +73,8 @@ function mapServerSupplier(sup) {
   return {
     id: String(sup.id),
     name: sup.name || `مورّد #${sup.id}`,
-    serviceType: sup.service_type || 'flight',
+    // A supplier without a service type stays untyped; never assume 'flight'.
+    serviceType: sup.service_type || '',
     status: sup.active === false ? 'archived' : 'published',
     operatingEnabled: sup.operating_enabled !== false,
   };
@@ -79,6 +82,7 @@ function mapServerSupplier(sup) {
 
 export default function PricingPage() {
   const { showToast } = useToast();
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
   const [tick, setTick] = useState(0);
 
@@ -101,7 +105,7 @@ export default function PricingPage() {
       setRemoteRules((rulesRes.items || []).map(mapServerRule));
       setRemoteProviders((supRes.items || []).map(mapServerSupplier));
     } catch (err) {
-      showToast(err.message || 'تعذر تحميل قواعد الأسعار من الخادم.', 'error');
+      showToast(errorText(err, lang, 'تعذر تحميل قواعد الأسعار من الخادم.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -199,6 +203,14 @@ export default function PricingPage() {
 
   const handleSaveRule = async ruleRecord => {
     if (hasAuth) {
+      // The commercial-rules schema has no route/carrier/cabin fields
+      // (additionalProperties: false). Refuse to save instead of silently
+      // broadening the rule to all flights.
+      const flightScope = E.normalizeFlightScope(ruleRecord);
+      if (flightScope.routeFrom || flightScope.routeTo || flightScope.carrier || flightScope.cabin) {
+        showToast({ ar: 'نطاق المسار وشركة الطيران والمقصورة غير مدعوم في قواعد التسعير على الخادم، فلم تُحفظ القاعدة. احذف النطاق أو احفظ القاعدة على كل الطيران بوعي.', en: 'Route, airline and cabin scope is not supported in server pricing rules, so the rule was not saved. Remove the scope or knowingly save the rule for all flights.' }, 'error');
+        return;
+      }
       setSaving(true);
       try {
         const isUpdate = Boolean(ruleRecord.id && /^\d+$/.test(String(ruleRecord.id)));
@@ -222,9 +234,9 @@ export default function PricingPage() {
         }
         await loadBackendData();
         setModalOpen(false);
-        showToast('حُفظت قاعدة التسعير على الخادم.');
+        showToast({ ar: 'حُفظت قاعدة التسعير على الخادم.', en: 'Pricing rule saved on the server.' });
       } catch (err) {
-        showToast(err.message || 'تعذر حفظ القاعدة على الخادم.', 'error');
+        showToast(errorText(err, lang, 'تعذر حفظ القاعدة على الخادم.'), 'error');
       } finally {
         setSaving(false);
       }
@@ -234,9 +246,9 @@ export default function PricingPage() {
     try {
       pricingStorage.saveRule(ruleRecord);
       setModalOpen(false);
-      showToast('حُفظت قاعدة التسعير في هذا المتصفح.');
+      showToast({ ar: 'حُفظت قاعدة التسعير في هذا المتصفح.', en: 'Pricing rule saved in this browser.' });
     } catch (err) {
-      showToast(err.message || 'تعذر حفظ القاعدة.', 'error');
+      showToast(errorText(err, lang, 'تعذر حفظ القاعدة.'), 'error');
     }
   };
 
@@ -246,18 +258,18 @@ export default function PricingPage() {
       try {
         await pricingApi.updateCommercialRule(r.id, { active: next });
         setRemoteRules(prev => prev.map(item => (item.id === r.id ? { ...item, enabled: next } : item)));
-        showToast(next ? 'فُعّلت القاعدة على الخادم.' : 'أُوقفت القاعدة على الخادم.');
+        showToast(next ? { ar: 'فُعّلت القاعدة على الخادم.', en: 'Rule enabled on the server.' } : { ar: 'أُوقفت القاعدة على الخادم.', en: 'Rule disabled on the server.' });
       } catch (err) {
-        showToast(err.message || 'تعذر تحديث حالة القاعدة.', 'error');
+        showToast(errorText(err, lang, 'تعذر تحديث حالة القاعدة.'), 'error');
       }
       return;
     }
 
     try {
       pricingStorage.toggleRule(r.id);
-      showToast(r.enabled ? 'أُوقفت القاعدة في المحاكاة.' : 'فُعّلت القاعدة في المحاكاة.');
+      showToast(r.enabled ? { ar: 'أُوقفت القاعدة في المحاكاة.', en: 'Rule disabled in simulation.' } : { ar: 'فُعّلت القاعدة في المحاكاة.', en: 'Rule enabled in simulation.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -269,9 +281,9 @@ export default function PricingPage() {
         setDeletedRemoteIds(prev => new Set(prev).add(ruleToDelete.id));
         setLastDeletedRemote(ruleToDelete);
         setDeleteDrawerOpen(false);
-        showToast('أُرشفت قاعدة التسعير على الخادم. يمكنك التراجع.');
+        showToast({ ar: 'أُرشفت قاعدة التسعير على الخادم. يمكنك التراجع.', en: 'Pricing rule archived on the server. You can undo.' });
       } catch (err) {
-        showToast(err.message || 'تعذر مسح القاعدة من الخادم.', 'error');
+        showToast(errorText(err, lang, 'تعذر مسح القاعدة من الخادم.'), 'error');
       }
       return;
     }
@@ -279,9 +291,9 @@ export default function PricingPage() {
     try {
       pricingStorage.deleteRule(ruleToDelete.id);
       setDeleteDrawerOpen(false);
-      showToast('مُسحت قاعدة التسعير. يمكنك التراجع عن المسح.');
+      showToast({ ar: 'مُسحت قاعدة التسعير. يمكنك التراجع عن المسح.', en: 'Pricing rule deleted. You can undo the deletion.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -297,18 +309,18 @@ export default function PricingPage() {
         });
         setLastDeletedRemote(null);
         await loadBackendData();
-        showToast('استُعيدت القاعدة على الخادم.');
+        showToast({ ar: 'استُعيدت القاعدة على الخادم.', en: 'Rule restored on the server.' });
       } catch (err) {
-        showToast(err.message || 'تعذر استعادة القاعدة.', 'error');
+        showToast(errorText(err, lang, 'تعذر استعادة القاعدة.'), 'error');
       }
       return;
     }
 
     try {
       pricingStorage.restoreDeleted();
-      showToast('استُعيدت القاعدة كما كانت.');
+      showToast({ ar: 'استُعيدت القاعدة كما كانت.', en: 'Rule restored as it was.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -494,14 +506,14 @@ export default function PricingPage() {
           <div className="pr-scope-note">
             <Icon name="layers" />
             <p>
-              تُطبّق قاعدة واحدة للهامش وقاعدة واحدة للخصم: المزوّد المحدد أولًا، ثم الخدمة، ثم القاعدة العامة. داخل
-              المستوى نفسه تتقدم القاعدة ذات الحقول المحددة الأكثر للمسار والشركة والمقصورة. يُمنع تعادل الأولوية في نطاق
-              متقاطع، ويُحسب الخصم بعد إضافة الهامش.
+              {hasAuth
+                ? 'قواعد الخادم تُنظَّم حسب الخدمة والمزوّد والأولوية وتواريخ الصلاحية فقط؛ لا يدعم الخادم تضييق قاعدة الطيران بمسار أو شركة طيران أو مقصورة، فأي قاعدة طيران هنا تسري على كل الطيران ضمن خدمتها ومزوّدها.'
+                : 'محاكاة محلية: تُطبّق قاعدة واحدة للهامش وقاعدة واحدة للخصم: المزوّد المحدد أولًا، ثم الخدمة، ثم القاعدة العامة. داخل المستوى نفسه تتقدم القاعدة ذات الحقول المحددة الأكثر للمسار والشركة والمقصورة. يُمنع تعادل الأولوية في نطاق متقاطع، ويُحسب الخصم بعد إضافة الهامش.'}
             </p>
           </div>
         </section>
 
-        {/* Live Simulator Aside */}
+        {/* Local simulator aside (plus explicit server pricing-preview) */}
         <PricingSimulator rules={rules} providers={providers} />
       </div>
 

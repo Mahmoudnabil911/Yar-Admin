@@ -1,4 +1,5 @@
-import { uiLocale } from '../../i18n/prefs';
+import { uiLocale, usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { operationsModel as M } from '../../services/models';
@@ -8,7 +9,6 @@ import { can } from '../../auth/access';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { TableSkeleton, DetailSkeleton } from '../../components/ui/Skeleton';
 
 const labels = {
@@ -28,6 +28,7 @@ export function SupplierCreditPage({
   onSearchChange,
 }) {
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -66,7 +67,7 @@ export function SupplierCreditPage({
     } catch (err) {
       if (stillActive()) {
         console.error('Failed to load suppliers:', err);
-        setError(getApiErrorMessage(err, undefined, 'تعذر تحميل أرصدة الموردين من الخادم.'));
+        setError(errorText(err, lang, 'تعذر تحميل أرصدة الموردين من الخادم.'));
       }
     } finally {
       if (stillActive()) {
@@ -96,7 +97,7 @@ export function SupplierCreditPage({
       }
     } catch (err) {
       console.error('Failed to load supplier ledger:', err);
-      setDrawerError(err.message || 'تعذر تحميل كشف حساب المورّد من الخادم.');
+      setDrawerError(errorText(err, lang, 'تعذر تحميل كشف حساب المورّد من الخادم.'));
     } finally {
       setDrawerLoading(false);
     }
@@ -116,7 +117,7 @@ export function SupplierCreditPage({
     return `${f.format(Number(v) || 0)} ${c === 'USD' ? '$' : 'د.ع'}`;
   };
 
-  // ONLY real suppliers from API (no mock catalog providers)
+  // Only suppliers returned by the API are shown.
   const availableProviders = useMemo(() => {
     return liveSuppliers.map((s) => ({
       id: String(s.id),
@@ -237,13 +238,43 @@ export function SupplierCreditPage({
       a.download = `YAR-suppliers-credit-${M.today()}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('صُدّر كشف أرصدة المورّدين بنجاح.');
+      toast({ ar: 'صُدّر كشف أرصدة المورّدين بنجاح.', en: 'Supplier credit statement exported successfully.' });
     } catch (e) {
-      toast(e.message);
+      toast(errorText(e, lang));
     }
   };
 
   const canTopUp = can('supplier.topup');
+  const canReturn = can('supplier.return');
+  const [returnForm, setReturnForm] = useState({ booking_id: '', amount_usd: '', reference: '' });
+  const [returnSubmitting, setReturnSubmitting] = useState(false);
+
+  // API 063: return a previously issued supplier debit after cancellation.
+  const handleSupplierReturn = async e => {
+    e.preventDefault();
+    const bookingId = Number(returnForm.booking_id);
+    const amount = Number(returnForm.amount_usd);
+    if (!bookingId || !(amount > 0) || !returnForm.reference.trim()) {
+      toast({ ar: 'اكتب رقم الحجز والمبلغ والمرجع قبل الإعادة.', en: 'Enter the booking id, amount and reference before returning.' }, 'error');
+      return;
+    }
+    setReturnSubmitting(true);
+    try {
+      await suppliersApi.returnSupplierDebit(accountDrawer.providerId, {
+        booking_id: bookingId,
+        amount_usd: amount,
+        reference: returnForm.reference.trim(),
+      });
+      toast({ ar: 'أُعيد المبلغ إلى رصيد المورّد.', en: 'Amount returned to the supplier balance.' });
+      setReturnForm({ booking_id: '', amount_usd: '', reference: '' });
+      await loadSuppliers();
+      await loadDrawerLedger(accountDrawer.providerId);
+    } catch (err) {
+      toast(errorText(err, lang, 'تعذرت إعادة المبلغ للمورّد.'), 'error');
+    } finally {
+      setReturnSubmitting(false);
+    }
+  };
 
   return (
     <div className="ops-page credit-page">
@@ -636,6 +667,30 @@ export function SupplierCreditPage({
               تحديث الكشف
             </button>
           </div>
+
+          {canReturn && (
+            <section className="ops-section">
+              <h3>إعادة مبلغ للمورّد</h3>
+              <p className="ops-note">لإعادة خصم صدر سابقًا بعد إلغاء حجز؛ يرتبط برقم الحجز ومرجع العملية.</p>
+              <form className="ops-form-grid" onSubmit={handleSupplierReturn}>
+                <label className="ops-field">
+                  <span>رقم الحجز<span className="required-mark">*</span></span>
+                  <input type="number" min="1" required value={returnForm.booking_id} onChange={e => setReturnForm({ ...returnForm, booking_id: e.target.value })} />
+                </label>
+                <label className="ops-field">
+                  <span>المبلغ USD<span className="required-mark">*</span></span>
+                  <input type="number" min="0" step="any" required value={returnForm.amount_usd} onChange={e => setReturnForm({ ...returnForm, amount_usd: e.target.value })} />
+                </label>
+                <label className="ops-field wide">
+                  <span>مرجع العملية<span className="required-mark">*</span></span>
+                  <input required value={returnForm.reference} onChange={e => setReturnForm({ ...returnForm, reference: e.target.value })} />
+                </label>
+                <button type="submit" className="button secondary wide" disabled={returnSubmitting}>
+                  {returnSubmitting ? 'جاري الإعادة...' : 'إعادة المبلغ للمورّد'}
+                </button>
+              </form>
+            </section>
+          )}
 
           <section className="ops-section">
             <h3>كشف حركات الحساب</h3>

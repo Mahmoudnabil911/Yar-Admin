@@ -1,4 +1,4 @@
-export interface Account { id:string;staffId?:string;name:string;username?:string;email?:string;phone?:string;phoneE164?:string|null;phoneReviewRequired?:boolean;role:string;status:string;mustChangePassword?:boolean;sessionVersion:number;credential?:{salt:string;hash:string};createdAt?:string;createdBy?:string;lastLogin?:string }
+export interface Account { id:string;staffId?:string;name:string;username?:string;email?:string;phone?:string;phoneE164?:string|null;phoneReviewRequired?:boolean;role:string;status:string;mustChangePassword?:boolean;sessionVersion:number;createdAt?:string;createdBy?:string;lastLogin?:string }
 export interface ResetRequest {id:string;userId:string;status:string;name:string;phoneE164?:string;username?:string;requestedAt:string;reviewedBy?:string;resolvedAt?:string}
 export interface Notification {id:string;recipientId:string;type:string;title:string[];message:string[];readAt:string|null;createdAt:string;target:Record<string,string>|null}
 export const ACCOUNT_KEY:string;
@@ -23,3 +23,4 @@ export function subscribeAccounts(callback:()=>void):()=>void;
 export function publishOperation(before:unknown[],after:unknown[]):void;
 export function assignmentUsers():{id:string;name:string;role:string;status:string;permissions:string[]}[];
 export function legacyUsers():Account[];
+export function ensureRateReminder(date:string,missing:boolean):void;

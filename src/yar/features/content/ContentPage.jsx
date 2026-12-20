@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { contentStorage } from '../../services/storage/contentStorage';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import { contentModel as M } from '../../services/models';
@@ -18,6 +20,7 @@ const tabs = {
   notifications: 'الإشعارات',
   faqs: 'الأسئلة الشائعة',
   support: 'الدعم والتواصل',
+  page: 'الصفحات',
 };
 
 const states = {
@@ -72,9 +75,11 @@ function normalizeSearch(val) {
 
 export default function ContentPage() {
   const { showToast } = useToast();
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
   const [tick, setTick] = useState(0);
 
+  const [contentLang, setContentLang] = useState('ar');
   const [remoteRecords, setRemoteRecords] = useState([]);
   const [remotePackages, setRemotePackages] = useState([]);
   const [loading, setLoading] = useState(hasAuth);
@@ -85,7 +90,7 @@ export default function ContentPage() {
     setLoading(true);
     try {
       const [contentRes, servicesRes] = await Promise.all([
-        appContentApi.listContent(undefined, 'ar'),
+        appContentApi.listContent(undefined, contentLang),
         catalogAdminApi.getServices(false).catch(() => ({ items: [] })),
       ]);
       setRemoteRecords(Array.isArray(contentRes?.items) ? contentRes.items : []);
@@ -100,11 +105,11 @@ export default function ContentPage() {
         }));
       setRemotePackages(pkgItems);
     } catch (err) {
-      showToast(err.message || 'تعذر تحميل محتوى التطبيق من الخادم.', 'error');
+      showToast(errorText(err, lang, 'تعذر تحميل محتوى التطبيق من الخادم.'), 'error');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, contentLang, lang]);
 
   useEffect(() => {
     if (hasAuth) {
@@ -235,6 +240,9 @@ export default function ContentPage() {
     } else if (kindType === 'faqs') {
       if (!String(p.question || '').trim()) return 'اكتب السؤال قبل النشر.';
       if (!String(p.answer || '').trim()) return 'اكتب الإجابة قبل النشر.';
+    } else if (kindType === 'page') {
+      if (!String(p.slug || '').trim()) return 'اكتب رابط الصفحة (slug) قبل النشر.';
+      if (!String(p.title || '').trim()) return 'اكتب عنوان الصفحة قبل النشر.';
     } else if (kindType === 'support') {
       if (!String(p.title || '').trim()) return 'اكتب عنوان الدعم قبل النشر.';
       if (!String(p.whatsapp || '').trim()) return 'اكتب رقم واتساب قبل النشر.';
@@ -266,7 +274,7 @@ export default function ContentPage() {
           const maxOrder = allRows.reduce((m, r) => Math.max(m, Number(r.order || 0)), 0);
           savedItem = await appContentApi.createDraft({
             kind: editingType,
-            language: 'ar',
+            language: contentLang,
             order: maxOrder + 1,
             payload,
           });
@@ -323,9 +331,9 @@ export default function ContentPage() {
         await appContentApi.discardDraft(editingRecord.id, editingRecord.revision ?? 1);
         await loadBackendData();
         setDrawerOpen(false);
-        showToast('أُزيلت التعديلات المسودة على الخادم.');
+        showToast({ ar: 'أُزيلت التعديلات المسودة على الخادم.', en: 'Draft edits removed on the server.' });
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast(errorText(err, lang), 'error');
       }
       return;
     }
@@ -334,9 +342,9 @@ export default function ContentPage() {
       const next = M.discardDraft(records, editingRecord.id);
       contentStorage.commit(next);
       setDrawerOpen(false);
-      showToast('أُزيلت التعديلات المسودة؛ بقيت النسخة المنشورة.');
+      showToast({ ar: 'أُزيلت التعديلات المسودة؛ بقيت النسخة المنشورة.', en: 'Draft edits removed; the published version remains.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -351,13 +359,13 @@ export default function ContentPage() {
       try {
         await appContentApi.publish(r.id, r.revision ?? 1);
         await loadBackendData();
-        showToast('نُشرت المسودة على الخادم.');
+        showToast({ ar: 'نُشرت المسودة على الخادم.', en: 'Draft published on the server.' });
       } catch (err) {
         handleOpenEdit(r.kind, r);
         showToast(
           err?.code === 'invalid_request'
             ? 'تعذر النشر: تأكد من اكتمال جميع الحقول المطلوبة (مثل وصف الصورة والنص) ثم أعد المحاولة.'
-            : err.message,
+            : errorText(err, lang),
           'error'
         );
       }
@@ -368,10 +376,10 @@ export default function ContentPage() {
       const context = { packages };
       const next = M.publish(records, r.id, context);
       contentStorage.commit(next);
-      showToast('نُشرت المسودة في المعاينة المحلية.');
+      showToast({ ar: 'نُشرت المسودة في المعاينة المحلية.', en: 'Draft published in the local preview.' });
     } catch (err) {
       handleOpenEdit(r.kind, r);
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -380,9 +388,9 @@ export default function ContentPage() {
       try {
         await appContentApi.archive(r.id, r.revision ?? 1);
         await loadBackendData();
-        showToast('أُرشف المحتوى على الخادم.');
+        showToast({ ar: 'أُرشف المحتوى على الخادم.', en: 'Content archived on the server.' });
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast(errorText(err, lang), 'error');
       }
       return;
     }
@@ -390,9 +398,9 @@ export default function ContentPage() {
     try {
       const next = M.archive(records, r.id);
       contentStorage.commit(next);
-      showToast('أُرشف المحتوى محليًا، ويمكن استعادته كمسودة.');
+      showToast({ ar: 'أُرشف المحتوى محليًا، ويمكن استعادته كمسودة.', en: 'Content archived locally; it can be restored as a draft.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
@@ -401,9 +409,9 @@ export default function ContentPage() {
       try {
         await appContentApi.restore(r.id, r.revision ?? 1);
         await loadBackendData();
-        showToast('أُعيد المحتوى كمسودة على الخادم.');
+        showToast({ ar: 'أُعيد المحتوى كمسودة على الخادم.', en: 'Content restored as a draft on the server.' });
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast(errorText(err, lang), 'error');
       }
       return;
     }
@@ -411,9 +419,26 @@ export default function ContentPage() {
     try {
       const next = M.restore(records, r.id);
       contentStorage.commit(next);
-      showToast('أُعيد المحتوى كمسودة. انشره لإظهاره في المعاينة.');
+      showToast({ ar: 'أُعيد المحتوى كمسودة. انشره لإظهاره في المعاينة.', en: 'Content restored as a draft. Publish it to show it in the preview.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
+    }
+  };
+
+  // API 099: broadcast a published notification to registered customers.
+  const handleBroadcast = async r => {
+    if (!hasAuth) {
+      showToast({ ar: 'غير متاح حاليًا', en: 'Currently unavailable' }, 'error');
+      return;
+    }
+    try {
+      const result = await appContentApi.broadcast(r.id);
+      showToast({
+        ar: `أُرسل الإشعار العام إلى ${result?.sent ?? 0} عميل.`,
+        en: `Broadcast sent to ${result?.sent ?? 0} customers.`,
+      });
+    } catch (err) {
+      showToast(errorText(err, lang, 'تعذر إرسال الإشعار العام.'), 'error');
     }
   };
 
@@ -423,12 +448,30 @@ export default function ContentPage() {
       const neighbor = activeRows[idx + delta];
       if (!neighbor) return;
       try {
+        // Swap both orders; sending only the neighbour's order to this row
+        // would duplicate it and leave the sequence unchanged.
+        const ownOrder = Number(r.order ?? idx);
         const targetOrder = Number(neighbor.order ?? idx + delta);
-        await appContentApi.reorder(r.id, r.revision ?? 1, Math.max(0, targetOrder));
+        const moved = await appContentApi.reorder(
+          r.id,
+          r.revision ?? 1,
+          Math.max(0, targetOrder === ownOrder ? ownOrder + delta : targetOrder),
+        );
+        await appContentApi.reorder(
+          neighbor.id,
+          neighbor.revision ?? 1,
+          Math.max(0, ownOrder),
+        ).catch(async (swapErr) => {
+          // Roll the first row back so a failed swap does not duplicate order.
+          await appContentApi
+            .reorder(r.id, moved?.revision ?? (r.revision ?? 1) + 1, Math.max(0, ownOrder))
+            .catch(() => {});
+          throw swapErr;
+        });
         await loadBackendData();
-        showToast('حُدّث ترتيب المحتوى على الخادم.');
+        showToast({ ar: 'حُدّث ترتيب المحتوى على الخادم.', en: 'Content order updated on the server.' });
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast(errorText(err, lang), 'error');
       }
       return;
     }
@@ -436,20 +479,20 @@ export default function ContentPage() {
     try {
       const next = M.move(records, r.id, delta);
       contentStorage.commit(next);
-      showToast('حُدّث ترتيب المحتوى في المعاينة.');
+      showToast({ ar: 'حُدّث ترتيب المحتوى في المعاينة.', en: 'Content order updated in the preview.' });
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang), 'error');
     }
   };
 
   // Preview interactive handlers
   const handleCtaClick = (target, msg = '') => {
     if (target === 'whatsapp') {
-      showToast(msg ? `معاينة رسالة الدعم: ${msg}` : 'فتح محادثة دعم عبر واتساب.');
+      showToast(msg ? { ar: `معاينة رسالة الدعم: ${msg}`, en: `Support message preview: ${msg}` } : { ar: 'فتح محادثة دعم عبر واتساب.', en: 'Opening a WhatsApp support chat.' });
     } else if (target === 'phone') {
-      showToast('الاتصال برقم الدعم.');
+      showToast({ ar: 'الاتصال برقم الدعم.', en: 'Calling the support number.' });
     } else {
-      showToast(`فتح ${targets[target] || 'القسم'} داخل التطبيق.`);
+      showToast({ ar: `فتح ${targets[target] || 'القسم'} داخل التطبيق.`, en: `Opening ${targets[target] || 'the section'} inside the app.` });
     }
   };
 
@@ -484,6 +527,19 @@ export default function ContentPage() {
               </i>
               {loading ? 'جاري التحميل...' : 'تحديث'}
             </button>
+          )}
+          {hasAuth && (
+            <label className="cms-filter-label">
+              <span className="sr-only">لغة المحتوى</span>
+              <select
+                value={contentLang}
+                onChange={e => setContentLang(e.target.value)}
+                aria-label="لغة المحتوى"
+              >
+                <option value="ar">العربية</option>
+                <option value="en">English</option>
+              </select>
+            </label>
           )}
           <span className="cms-local-badge">
             <span className="tiny-dot green" />
@@ -617,6 +673,8 @@ export default function ContentPage() {
                       ? 'وجهة'
                       : kind === 'notifications'
                       ? 'إشعار'
+                      : kind === 'page'
+                      ? 'صفحة'
                       : 'سؤال'}
                   </button>
                 </div>
@@ -763,6 +821,18 @@ export default function ContentPage() {
                                     نشر المسودة
                                   </button>
                                 )}
+                                {hasAuth &&
+                                  record.kind === 'notifications' &&
+                                  record.published &&
+                                  ['published', 'changes'].includes(record.state || 'published') && (
+                                    <button
+                                      type="button"
+                                      className="cms-publish"
+                                      onClick={() => handleBroadcast(record)}
+                                    >
+                                      إرسال إشعار عام
+                                    </button>
+                                  )}
                                 <div className="cms-order-actions">
                                   <button
                                     type="button"
@@ -953,7 +1023,7 @@ export default function ContentPage() {
                           {p.whatsapp && (
                             <button
                               type="button"
-                              onClick={() => handleCtaClick('whatsapp', p.message || '')}
+                              onClick={() => handleCtaClick('whatsapp', errorText(p, lang, ''))}
                             >
                               {p.buttonLabel || 'تواصل عبر واتساب'}
                               <bdi>+{p.whatsapp}</bdi>

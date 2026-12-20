@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 
 export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null, onSaved }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const isEditing = Boolean(packageToEdit && packageToEdit.id);
 
@@ -20,7 +22,7 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
   const [pickupLocation, setPickupLocation] = useState('');
   const [dropoffLocation, setDropoffLocation] = useState('');
   const [description, setDescription] = useState('');
-  const [published, setPublished] = useState(true);
+  const [published, setPublished] = useState(false);
   const [active, setActive] = useState(true);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -31,7 +33,11 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setName(packageToEdit.name || '');
       setCity(packageToEdit.city || '');
       setDurationDays(
-        packageToEdit.duration_minutes ? String(Math.round(packageToEdit.duration_minutes / 1440)) : '',
+        packageToEdit.duration_days != null
+          ? String(packageToEdit.duration_days)
+          : packageToEdit.duration_minutes
+            ? String(Math.round(packageToEdit.duration_minutes / 1440))
+            : '',
       );
       setCapacity(packageToEdit.capacity != null ? String(packageToEdit.capacity) : '');
       setPriceUsd(packageToEdit.price_usd != null ? String(packageToEdit.price_usd) : '');
@@ -39,7 +45,7 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setPickupLocation(packageToEdit.pickup_location || '');
       setDropoffLocation(packageToEdit.dropoff_location || '');
       setDescription(packageToEdit.description || '');
-      setPublished(packageToEdit.published !== false);
+      setPublished(packageToEdit.published === true);
       setActive(packageToEdit.active !== false);
     } else {
       setName('');
@@ -51,7 +57,7 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setPickupLocation('');
       setDropoffLocation('');
       setDescription('');
-      setPublished(true);
+      setPublished(false);
       setActive(true);
     }
     setErrorMsg('');
@@ -69,14 +75,42 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
         throw new Error('يرجى كتابة اسم الباقة السياحية.');
       }
 
+      // Price is required and must be positive; an empty/zero price is
+      // never written to the server.
+      const price = priceUsd === '' ? NaN : Number(priceUsd);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error('أدخل سعر بيع الباقة بالدولار (أكبر من صفر) قبل الحفظ.');
+      }
+      // Optional numeric fields are omitted when left empty instead of
+      // being replaced with invented defaults (7 days, capacity 2, cost 0).
+      const duration =
+        durationDays === '' ? null : Number(durationDays);
+      if (duration != null && (!Number.isInteger(duration) || duration < 1)) {
+        throw new Error('مدة الباقة يجب أن تكون عدد أيام صحيحًا من 1 فأكثر، أو اتركها فارغة.');
+      }
+      const capacityValue = capacity === '' ? null : Number(capacity);
+      if (
+        capacityValue != null &&
+        (!Number.isInteger(capacityValue) || capacityValue < 1)
+      ) {
+        throw new Error('سعة الباقة يجب أن تكون رقمًا صحيحًا من 1 فأكثر، أو اتركها فارغة.');
+      }
+      const supplierCost =
+        supplierCostUsd === '' ? null : Number(supplierCostUsd);
+      if (supplierCost != null && (!Number.isFinite(supplierCost) || supplierCost < 0)) {
+        throw new Error('تكلفة المورّد يجب أن تكون رقمًا من صفر فأكثر، أو اتركها فارغة.');
+      }
+
       const payload = {
         name: name.trim(),
         service_type: 'package',
         city: city.trim() || undefined,
-        duration_minutes: Number(durationDays) > 0 ? Number(durationDays) * 1440 : 10080,
-        capacity: Number(capacity) > 0 ? Number(capacity) : 2,
-        price_usd: Number(priceUsd) >= 0 ? Number(priceUsd) : 0,
-        supplier_cost_usd: Number(supplierCostUsd) >= 0 ? Number(supplierCostUsd) : undefined,
+        ...(duration != null
+          ? { duration_minutes: duration * 1440, duration_days: duration }
+          : {}),
+        ...(capacityValue != null ? { capacity: capacityValue } : {}),
+        price_usd: price,
+        ...(supplierCost != null ? { supplier_cost_usd: supplierCost } : {}),
         pickup_location: pickupLocation.trim() || undefined,
         dropoff_location: dropoffLocation.trim() || undefined,
         description: description.trim() || undefined,
@@ -87,17 +121,17 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       if (isEditing) {
         // API 080 | PATCH /api/v1/admin/services/{id}
         await catalogAdminApi.updateService(packageToEdit.id, payload);
-        toast(`تم تحديث باقة «${payload.name}» بنجاح.`);
+        toast({ ar: `تم تحديث باقة «${payload.name}» بنجاح.`, en: `Package “${payload.name}” updated successfully.` });
         await onSaved?.({ ...packageToEdit, ...payload });
       } else {
         // API 079 | POST /api/v1/admin/services
         const created = await catalogAdminApi.createService(payload);
-        toast(`تم إضافة باقة «${created.name}» إلى السيرفر بنجاح برقم #${created.id}.`);
+        toast({ ar: `تم إضافة باقة «${created.name}» إلى السيرفر بنجاح برقم #${created.id}.`, en: `Package “${created.name}” added to the server successfully (#${created.id}).` });
         await onSaved?.(created);
       }
       onClose();
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء حفظ الباقة على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'حدث خطأ أثناء حفظ الباقة على الخادم.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -169,7 +203,7 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
           <label className="ops-field">
             <span>سعر البيع الافتراضي ($ USD)<span className="required-mark">*</span></span>
             <NumberInput
-              min={0}
+              min={0.01}
               value={priceUsd}
               onChange={(e) => setPriceUsd(e.target.value)}
               placeholder="مثال: 500"

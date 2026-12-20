@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 
 export function CreateHotelModal({
   isOpen,
@@ -13,6 +14,7 @@ export function CreateHotelModal({
 }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const isEditing = Boolean(hotelToEdit && hotelToEdit.id);
 
@@ -28,6 +30,7 @@ export function CreateHotelModal({
   const [published, setPublished] = useState(true);
   const [active, setActive] = useState(true);
 
+  const [mediaUploading, setMediaUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -63,6 +66,24 @@ export function CreateHotelModal({
 
   if (!isModalOpen) return null;
 
+  // API 161: attach a photo/video to an existing hotel.
+  const handleMediaUpload = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isEditing) return;
+    setMediaUploading(true);
+    setErrorMsg('');
+    try {
+      await catalogAdminApi.uploadHotelMedia(hotelToEdit.id, file, file.name);
+      toast({ ar: 'رُفعت وسائط الفندق إلى الخادم.', en: 'Hotel media uploaded to the server.' });
+      await onSaved?.(hotelToEdit);
+    } catch (err) {
+      setErrorMsg(errorText(err, lang, 'تعذر رفع وسائط الفندق.'));
+    } finally {
+      setMediaUploading(false);
+    }
+  };
+
   const handleSubmit = async e => {
     e.preventDefault();
     setErrorMsg('');
@@ -91,17 +112,17 @@ export function CreateHotelModal({
       if (isEditing) {
         // API 071 | PATCH /api/v1/admin/hotels/{id}
         await catalogAdminApi.updateHotel(hotelToEdit.id, payload);
-        toast(`تم تحديث بيانات ${payload.name} بنجاح.`);
+        toast({ ar: `تم تحديث بيانات ${payload.name} بنجاح.`, en: `${payload.name} updated successfully.` });
         await onSaved?.({ ...hotelToEdit, ...payload });
       } else {
         // API 070 | POST /api/v1/admin/hotels
         const created = await catalogAdminApi.createHotel(payload);
-        toast(`تم إضافة ${created.name} إلى السيرفر بنجاح برقم #${created.id}.`);
+        toast({ ar: `تم إضافة ${created.name} إلى السيرفر بنجاح برقم #${created.id}.`, en: `${created.name} added to the server successfully (#${created.id}).` });
         await onSaved?.(created);
       }
       onClose();
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء حفظ الفندق على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'حدث خطأ أثناء حفظ الفندق على الخادم.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -127,6 +148,18 @@ export function CreateHotelModal({
           </div>
         )}
 
+        {isEditing && (
+          <label className="ops-field wide" style={{ marginBottom: 12 }}>
+            <span>رفع صورة أو فيديو للفندق</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+              disabled={mediaUploading}
+              onChange={handleMediaUpload}
+            />
+            {mediaUploading && <small>جاري الرفع...</small>}
+          </label>
+        )}
         <form className="ops-form-grid" onSubmit={handleSubmit}>
           {/* Hotel Name */}
           <label className="ops-field wide">

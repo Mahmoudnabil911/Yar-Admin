@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { useToast } from '../../components/ui/Toast';
 import { Drawer } from '../../components/ui/Drawer';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { bookingsApi } from '../../services/api/bookingsApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { audienceApi } from '../../services/api/audienceApi';
 
 function toLocalDateTimeInput(date) {
   const pad = value => String(value).padStart(2, '0');
@@ -19,6 +21,7 @@ function toLocalDateInput(date) {
 export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const [serviceType, setServiceType] = useState('package');
   const [customerId, setCustomerId] = useState('');
@@ -28,6 +31,8 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
   const [roomRates, setRoomRates] = useState([]);
   const [servicesList, setServicesList] = useState([]);
   const [optionsList, setOptionsList] = useState([]);
+  const [carCityRates, setCarCityRates] = useState([]);
+  const [roomsList, setRoomsList] = useState([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
   const [roomRatesError, setRoomRatesError] = useState('');
   const [catalogLoadError, setCatalogLoadError] = useState('');
@@ -60,6 +65,11 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
   const [quantity, setQuantity] = useState(1);
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
+  const [leadName, setLeadName] = useState('');
+  const [leadPhone, setLeadPhone] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [luggageCount, setLuggageCount] = useState(0);
+  const [extraBeds, setExtraBeds] = useState(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -72,18 +82,20 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
     async function loadBackendData() {
       setIsLoadingCatalog(true);
       try {
-        const [usersRes, ratesRes, servicesRes, optionsRes] = await Promise.allSettled([
-          catalogAdminApi.getUsers(),
+        const [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes] = await Promise.allSettled([
+          audienceApi.getCustomers({ limit: 100, offset: 0, active: true }),
           catalogAdminApi.getRoomRates(),
           catalogAdminApi.getServices(),
           catalogAdminApi.getServiceOptions(),
+          catalogAdminApi.getCarCityRates(),
+          catalogAdminApi.getRooms(),
         ]);
 
         if (!cancelled) {
-          const failures = [usersRes, ratesRes, servicesRes, optionsRes].filter(result => result.status === 'rejected');
+          const failures = [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes].filter(result => result.status === 'rejected');
           setCatalogLoadError(failures.length ? 'تعذر تحميل بعض بيانات العملاء أو الخدمات. أعد المحاولة قبل إنشاء الحجز.' : '');
           if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value?.items)) {
-            const verifiedCustomers = usersRes.value.items.filter(user => user.role === 'customer' && user.verified === true && user.active !== false);
+            const verifiedCustomers = usersRes.value.items.filter(user => user.verified === true && user.active !== false);
             setUsersList(verifiedCustomers);
             setCustomerId(current => verifiedCustomers.some(user => String(user.id) === String(current)) ? current : '');
           }
@@ -102,6 +114,12 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
           }
           if (optionsRes.status === 'fulfilled' && Array.isArray(optionsRes.value?.items)) {
             setOptionsList(optionsRes.value.items);
+          }
+          if (carRatesRes.status === 'fulfilled' && Array.isArray(carRatesRes.value?.items)) {
+            setCarCityRates(carRatesRes.value.items.filter(rate => rate.active !== false));
+          }
+          if (roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value?.items)) {
+            setRoomsList(roomsRes.value.items);
           }
         }
       } catch (err) {
@@ -132,7 +150,7 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
       setRoomRates(activeRates);
       setHotelRateId('');
     } catch (err) {
-      setRoomRatesError(err instanceof Error ? err.message : 'تعذر تحميل أسعار الغرف.');
+      setRoomRatesError(errorText(err, lang, 'تعذر تحميل أسعار الغرف.'));
     } finally {
       setIsLoadingCatalog(false);
     }
@@ -144,8 +162,18 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
     setIsSubmitting(true);
 
     try {
+      if (serviceType !== 'hotel' && !leadName.trim()) throw new Error('اكتب اسم المسافر الرئيسي.');
+      if (serviceType !== 'hotel' && !/^(?:\+964|00964|0)?7\d{9}$/.test(leadPhone.replace(/[\s-]/g, ''))) {
+        throw new Error('اكتب رقم موبايل عراقي صحيح للمسافر الرئيسي: 11 رقمًا يبدأ بـ 07.');
+      }
       const payload = {
         service_type: serviceType,
+        passenger_details: [{ name: leadName.trim(), phone: leadPhone.trim() }],
+        ...(couponCode.trim() ? { coupon_code: couponCode.trim() } : {}),
+        ...(Number(luggageCount) > 0 ? { luggage_count: Number(luggageCount) } : {}),
+        ...(serviceType === 'hotel' && Number(extraBeds) > 0
+          ? { extra_beds: Number(extraBeds) }
+          : {}),
         quantity: Math.max(1, Number(quantity) || 1),
         adults: Math.max(1, Number(adults) || 1),
         children: Math.max(0, Number(children) || 0),
@@ -165,7 +193,9 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
         if (!roomRates.some(rate => String(rate.id) === String(hotelRateId))) throw new Error('اختر سعر غرفة موجوداً من القائمة أو أعد تحميل أسعار الغرف.');
         if (!checkin || !checkout) throw new Error('يرجى تحديد تاريخ الوصول والمغادرة.');
         if (checkin >= checkout) throw new Error('تاريخ المغادرة يجب أن يكون بعد تاريخ الوصول.');
-        
+
+        // API 039 documented hotel body: rate + dates + counts only.
+        delete payload.passenger_details;
         payload.hotel_rate_id = parseInt(hotelRateId, 10);
         payload.checkin = checkin;
         payload.checkout = checkout;
@@ -184,17 +214,41 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
         if (returnAt && returnAt.trim()) {
           payload.return_at = returnAt;
         }
+        if (serviceType === 'package' || serviceType === 'tour') {
+          // Pricing core requires checkin/checkout dates for packages and tours;
+          // departure_at alone is rejected with 400.
+          const option = optionsList.find(o => String(o.id) === String(serviceOptionId));
+          const nights = Math.max(1, Number(option?.nights) || 1);
+          const start = new Date(`${departureAt.slice(0, 10)}T00:00:00`);
+          const end = new Date(start);
+          end.setDate(end.getDate() + nights);
+          payload.checkin = toLocalDateInput(start);
+          payload.checkout = toLocalDateInput(end);
+        }
+        if (serviceType === 'car') {
+          const service = servicesList.find(item => String(item.id) === String(serviceId));
+          const rate = carCityRates.find(item => String(item.service_id) === String(serviceId));
+          if (!rate && !service?.city) throw new Error('لا يوجد سعر مدينة مسجل لهذه السيارة؛ أضف سعر مدينة أولاً.');
+          payload.car_city = rate?.city || service.city;
+          payload.car_trip_type = returnAt ? 'roundtrip' : 'pickup';
+          if (rate) payload.car_rate_id = rate.id;
+          payload.checkin = departureAt.slice(0, 10);
+          payload.checkout = returnAt ? returnAt.slice(0, 10) : toLocalDateInput(new Date(new Date(`${departureAt.slice(0, 10)}T00:00:00`).getTime() + 86400000));
+          if (payload.checkout <= payload.checkin) {
+            payload.checkout = toLocalDateInput(new Date(new Date(`${payload.checkin}T00:00:00`).getTime() + 86400000));
+          }
+        }
       }
 
       // Execute live creation via API 039
       const createdRecord = await bookingsApi.createBooking(payload);
 
-      toast(`تم إنشاء الحجز على السيرفر بنجاح برقم ${createdRecord.reference || createdRecord.id}.`);
+      toast({ ar: `تم إنشاء الحجز على السيرفر بنجاح برقم ${createdRecord.reference || createdRecord.id}.`, en: `Booking created on the server successfully (${createdRecord.reference || createdRecord.id}).` });
       window.dispatchEvent(new CustomEvent('yar:bookings-updated', { detail: createdRecord }));
       (onSuccess || onCreated)?.(createdRecord);
       onClose();
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'حدث خطأ أثناء إرسال الحجز إلى الخادم.'));
+      setErrorMsg(errorText(err, lang, 'حدث خطأ أثناء إرسال الحجز إلى الخادم.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -415,6 +469,30 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
               required
             />
           </label>
+
+          <label className="ops-field">
+            <span>اسم المسافر الرئيسي<span className="required-mark">*</span></span>
+            <input type="text" value={leadName} onChange={e => setLeadName(e.target.value)} placeholder="مثال: أحمد علي" required />
+          </label>
+
+          <label className="ops-field">
+            <span>موبايل المسافر الرئيسي<span className="required-mark">*</span></span>
+            <input type="tel" dir="ltr" value={leadPhone} onChange={e => setLeadPhone(e.target.value)} placeholder="07700000000" required />
+          </label>
+          <label className="ops-field">
+            <span>كود الخصم (اختياري)</span>
+            <input dir="ltr" value={couponCode} onChange={e => setCouponCode(e.target.value)} />
+          </label>
+          <label className="ops-field">
+            <span>عدد الحقائب</span>
+            <NumberInput allowDecimals={false} min="0" value={luggageCount} onChange={e => setLuggageCount(Number(e.target.value))} />
+          </label>
+          {serviceType === 'hotel' && (
+            <label className="ops-field">
+              <span>أسرّة إضافية</span>
+              <NumberInput allowDecimals={false} min="0" value={extraBeds} onChange={e => setExtraBeds(Number(e.target.value))} />
+            </label>
+          )}
 
           <label className="ops-field wide">
             <span>عدد الأطفال</span>

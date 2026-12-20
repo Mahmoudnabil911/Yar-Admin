@@ -8,7 +8,7 @@
  * - PATCH /api/v1/bookings/:id/assign       (API 042 | Assign booking to staff)
  */
 
-import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
 
 export interface BookingCustomer {
   id?: number | string;
@@ -74,8 +74,9 @@ export interface BookingItem extends Partial<BookingRecord> {
 
 export interface ListBookingsParams {
   limit?: number;
+  // API 038 documents only `limit`; offset is sent for paging and the
+  // caller detects a repeated page if the server ignores it.
   offset?: number;
-  status?: string;
 }
 
 interface CachedBookings {
@@ -110,6 +111,31 @@ export interface CreateBookingPayload {
   return_at?: string;
   request_key?: string;
   customer_id?: number;
+  car_city?: string;
+  car_trip_type?: 'pickup' | 'roundtrip';
+  car_rate_id?: number;
+  luggage_count?: number;
+  extra_beds?: number;
+  coupon_code?: string;
+  passenger_details?: Array<Record<string, unknown>>;
+}
+
+export interface UpdateBookingPayload {
+  route_description?: string;
+  provider_reference?: string;
+  passenger_details?: Array<{
+    first_name?: string;
+    last_name?: string;
+    nationality?: string;
+    date_of_birth?: string;
+    gender?: string;
+    relationship?: string;
+  }>;
+  service_details?: {
+    operational_note?: string;
+    pickup_note?: string;
+    dropoff_note?: string;
+  };
 }
 
 async function handleBookingResponse<T>(res: Response): Promise<T> {
@@ -127,9 +153,38 @@ function generateRequestKey(): string {
   return 'req_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
 }
 
+/** A booking reference (e.g. "YAR-BK-12") is display text, never an API id. */
+export function bookingRawIdOf(value: unknown): number | null {
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return bookingRawIdOf(obj.rawId ?? obj.bookingId ?? obj.id);
+  }
+  const n = typeof value === 'number' ? value : /^\d+$/.test(String(value ?? '').trim()) ? Number(value) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Every /bookings/{id} endpoint takes the numeric id (schema: integer).
+ * Refuse a reference locally instead of sending it to the server.
+ */
+function requireBookingRawId(id: number | string): number {
+  const rawId = bookingRawIdOf(id);
+  if (rawId === null) {
+    throw new ApiAuthError(
+      'لا يمكن فتح الحجز بالمرجع وحده؛ يلزم الرقم الداخلي للحجز من الخادم.',
+      'A booking reference cannot be used as the numeric booking id.',
+      'booking_raw_id_required',
+      400,
+    );
+  }
+  return rawId;
+}
+
 export const bookingsApi = {
   /**
-   * Helper: Map backend BookingRecord to dashboard format
+   * Helper: Map backend BookingRecord to dashboard format.
+   * `id` becomes the human reference for display; the numeric server id is
+   * always retained in `rawId` and is the only value sent to /bookings/{id}.
    */
   mapRecordToRow(record: BookingRecord): BookingItem {
     const stateMap: Record<string, 'awaiting' | 'processing' | 'confirmed' | 'issued' | 'cancelled'> = {
@@ -151,7 +206,7 @@ export const bookingsApi = {
     return {
       ...record,
       id: record.reference || `YAR-BK-${record.id}`,
-      rawId: record.id,
+      rawId: bookingRawIdOf(record.id) ?? record.id,
       customer: customerName,
       phone: record.customer_phone || (record as any).phone || '',
       service: record.service_type || 'hotel',
@@ -184,7 +239,6 @@ export const bookingsApi = {
     const query = new URLSearchParams();
     if (params.limit != null) query.set('limit', String(params.limit));
     if (params.offset != null) query.set('offset', String(params.offset));
-    if (params.status) query.set('status', params.status);
 
     const queryString = query.toString();
     const cacheKey = queryString || '__default__';
@@ -217,6 +271,33 @@ export const bookingsApi = {
   },
 
   /**
+   * Resolve a display reference to the numeric id by paging the list endpoint
+   * past the first 100 rows. Returns null when no row carries that reference;
+   * the reference itself is never sent to GET /bookings/{id}.
+   */
+  async findBookingRawIdByReference(reference: string): Promise<number | null> {
+    const wanted = String(reference || '').trim();
+    if (!wanted) return null;
+    const pageSize = 100;
+    const maxPages = 50;
+    let previousFirstId: unknown = null;
+    for (let page = 0; page < maxPages; page += 1) {
+      const result = await bookingsApi.listBookings({ limit: pageSize, offset: page * pageSize });
+      const items = result.items || [];
+      // If the server ignores offset, every page repeats the first one.
+      if (page > 0 && items.length > 0 && items[0]?.id === previousFirstId) return null;
+      previousFirstId = items[0]?.id ?? null;
+      const match = items.find(
+        (item) => String(item.reference || '') === wanted || `YAR-BK-${item.id}` === wanted,
+      );
+      if (match) return bookingRawIdOf(match.id);
+      if (items.length < pageSize) return null;
+      if (typeof result.total === 'number' && (page + 1) * pageSize >= result.total) return null;
+    }
+    return null;
+  },
+
+  /**
    * API 039 | Create idempotent priced booking | إنشاء حجز بسعر الخادم
    * POST /api/v1/bookings
    */
@@ -229,10 +310,18 @@ export const bookingsApi = {
       'Idempotency-Key': requestKey,
     };
 
-    const body = {
-      ...payload,
-      request_key: requestKey,
-    };
+    // API 039 schema fields only (additionalProperties: false).
+    const allowed = [
+      'service_type', 'service_id', 'service_option_id', 'hotel_rate_id',
+      'checkin', 'checkout', 'quantity', 'adults', 'children', 'departure_at',
+      'return_at', 'customer_id', 'car_city', 'car_trip_type', 'car_rate_id',
+      'luggage_count', 'extra_beds', 'coupon_code', 'passenger_details',
+    ] as const;
+    const body: Record<string, unknown> = { request_key: requestKey };
+    for (const key of allowed) {
+      const value = payload[key];
+      if (value !== undefined && value !== '') body[key] = value;
+    }
 
     const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings`, {
       method: 'POST',
@@ -251,8 +340,9 @@ export const bookingsApi = {
    * GET /api/v1/bookings/:id
    */
   async getBooking(id: number | string): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}`, {
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}`, {
       method: 'GET',
     });
     return await handleBookingResponse<BookingRecord>(res);
@@ -260,9 +350,13 @@ export const bookingsApi = {
 
   /** API 043 | Issue an eligible paid booking and create its voucher. */
   async issueBooking(id: number | string): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
     invalidateBookingsCache();
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/issue`, { method: 'POST' });
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/issue`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
     const record = await handleBookingResponse<BookingRecord>(res);
     invalidateBookingsCache();
     return record;
@@ -270,17 +364,19 @@ export const bookingsApi = {
 
   /** API 044 | Read the server workflow history. */
   async getTimeline(id: number | string): Promise<unknown[]> {
+    const rawId = requireBookingRawId(id);
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/timeline`);
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/timeline`);
     const data = await handleBookingResponse<{ items?: unknown[] }>(res);
     return Array.isArray(data?.items) ? data.items : [];
   },
 
   /** API 045 | Move a booking to a server supported staff workflow state. */
   async updateWorkflow(id: number | string, state: 'processing' | 'confirmed'): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
     invalidateBookingsCache();
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/workflow`, {
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/workflow`, {
       method: 'PATCH', body: JSON.stringify({ state }),
     });
     const record = await handleBookingResponse<BookingRecord>(res);
@@ -290,17 +386,19 @@ export const bookingsApi = {
 
   /** API 046 | Read internal booking notes. */
   async getNotes(id: number | string): Promise<unknown[]> {
+    const rawId = requireBookingRawId(id);
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/notes`);
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/notes`);
     const data = await handleBookingResponse<{ items?: unknown[] }>(res);
     return Array.isArray(data?.items) ? data.items : [];
   },
 
   /** API 047 | Add an internal booking note. */
   async addNote(id: number | string, body: string): Promise<unknown> {
+    const rawId = requireBookingRawId(id);
     invalidateBookingsCache();
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/notes`, {
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/notes`, {
       method: 'POST', body: JSON.stringify({ body }),
     });
     const result = await handleBookingResponse<unknown>(res);
@@ -310,9 +408,45 @@ export const bookingsApi = {
 
   /** API 049 | Read the issued voucher. */
   async getVoucher(id: number | string): Promise<unknown> {
+    const rawId = requireBookingRawId(id);
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/voucher`);
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/voucher`);
     return handleBookingResponse<unknown>(res);
+  },
+
+  /** API 158 | PATCH /api/v1/bookings/{id} operational (non-financial) edit */
+  async updateBooking(
+    id: number | string,
+    payload: UpdateBookingPayload,
+  ): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
+    invalidateBookingsCache();
+    const baseUrl = getApiBaseUrl();
+    const body: Record<string, unknown> = {};
+    if (payload.route_description !== undefined) {
+      body.route_description = payload.route_description.slice(0, 500);
+    }
+    if (payload.provider_reference !== undefined) {
+      body.provider_reference = payload.provider_reference.slice(0, 500);
+    }
+    if (payload.passenger_details !== undefined) {
+      body.passenger_details = payload.passenger_details;
+    }
+    if (payload.service_details !== undefined) {
+      const details: Record<string, string> = {};
+      for (const key of ['operational_note', 'pickup_note', 'dropoff_note'] as const) {
+        const value = payload.service_details[key];
+        if (value !== undefined) details[key] = value;
+      }
+      body.service_details = details;
+    }
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    const record = await handleBookingResponse<BookingRecord>(res);
+    invalidateBookingsCache();
+    return record;
   },
 
   /**
@@ -320,9 +454,10 @@ export const bookingsApi = {
    * POST /api/v1/bookings/:id/cancel
    */
   async cancelBooking(id: number | string, reason = ''): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
     invalidateBookingsCache();
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/cancel`, {
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
@@ -336,9 +471,10 @@ export const bookingsApi = {
    * PATCH /api/v1/bookings/:id/assign
    */
   async assignBooking(id: number | string, staffUserId: number): Promise<BookingRecord> {
+    const rawId = requireBookingRawId(id);
     invalidateBookingsCache();
     const baseUrl = getApiBaseUrl();
-    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(id)}/assign`, {
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings/${encodeURIComponent(rawId)}/assign`, {
       method: 'PATCH',
       body: JSON.stringify({ staff_user_id: staffUserId }),
     });

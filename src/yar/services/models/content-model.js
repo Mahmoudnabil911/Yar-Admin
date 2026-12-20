@@ -79,7 +79,7 @@
     if (kind !== 'faqs' && !payload.title) return 'اكتب عنوان المحتوى قبل النشر.';
     if (kind === 'home' && !payload.tagline) return 'اكتب العبارة التعريفية للرئيسية.';
     if (kind === 'banners' || kind === 'destinations') {
-      if (!payload.image || !imageValid(payload.image)) return 'اختر صورة محلية معتمدة أو رابط صورة https صالحًا دون بيانات دخول.';
+      if (!payload.image || !imageValid(payload.image)) return 'اختر صورة مرفوعة على الخادم أو رابط صورة https صالحًا دون بيانات دخول.';
       if (!payload.imageAlt) return 'اكتب وصفًا بديلًا للصورة.';
     }
     if (kind === 'banners') {
@@ -254,25 +254,7 @@
     return result;
   }
 
-  const published = (id, kind, order, payload) => ({ id, kind, order, archived: false, draft: null, published: normalizePayload(kind, payload) });
-  const seed = [
-    published('home-id', 'home', 1, { title: 'DISCOVER IRAN', tagline: 'رفيقك في كل رحلة' }),
-    published('banner-mashhad-5', 'banners', 1, { title: 'مشهد · 5 ليالٍ', body: 'اختر الفندق المناسب وراجع تفاصيل برنامج مشهد والخدمات المشمولة.', image: 'assets/content/mashhad.jpg', imageAlt: 'معالم مشهد', buttonLabel: 'استكشف الباقة', target: 'package', packageId: 'package-mashhad', nights: '5' }),
-    published('banner-mashhad-7', 'banners', 2, { title: 'مشهد · 7 ليالٍ', body: 'وقت أطول لاستكشاف مشهد، مع خيارات الفنادق ضمن البرنامج نفسه.', image: 'assets/content/mashhad.jpg', imageAlt: 'وجهة مشهد', buttonLabel: 'شوف التفاصيل', target: 'package', packageId: 'package-mashhad', nights: '7' }),
-    published('banner-tehran-north', 'banners', 3, { title: 'طهران وشمال إيران', body: 'تعرّف على وجهات إيران وراجع البرامج المتاحة للتخطيط لرحلتك.', image: 'assets/content/north.jpg', imageAlt: 'طبيعة شمال إيران', buttonLabel: 'اكتشف البرامج', target: 'packages' }),
-    published('destination-mashhad', 'destinations', 1, { city: 'مشهد', title: 'مشهد', body: 'اكتشف خيارات الإقامة والبرامج في مشهد.', image: 'assets/content/mashhad.jpg', imageAlt: 'مدينة مشهد' }),
-    published('destination-tehran', 'destinations', 2, { city: 'طهران', title: 'طهران', body: 'العاصمة ومحطة لاستكشاف وجهات إيران.', image: 'assets/content/tehran.jpg', imageAlt: 'مدينة طهران' }),
-    published('destination-shiraz', 'destinations', 3, { city: 'شيراز', title: 'شيراز', body: 'معالم ثقافية وحدائق لاستكشاف المدينة.', image: 'assets/content/shiraz.jpg', imageAlt: 'معالم شيراز' }),
-    published('notification-service', 'notifications', 1, { title: 'تفاصيل رحلتك بمكان واحد', body: 'راجع تفاصيل الطلب وحالته من قسم حجوزاتي داخل التطبيق.', category: 'service', audience: 'registered', target: 'none' }),
-    { id: 'notification-draft', kind: 'notifications', order: 2, archived: false, published: null, draft: normalizePayload('notifications', { title: 'استكشف برامج مشهد', body: 'راجع خيارات الفنادق ومدة الإقامة قبل تنسيق رحلتك.', category: 'offer', audience: 'all', target: 'packages' }) },
-    published('notification-scheduled', 'notifications', 3, { title: 'خطّط لرحلتك القادمة', body: 'تعرّف على الوجهات وخيارات البرامج المتاحة في المعاينة.', category: 'info', audience: 'all', target: 'destination', startDate: shiftDate(today(), 2), endDate: shiftDate(today(), 9) }),
-    published('faq-flight', 'faqs', 1, { category: 'flight', question: 'أين أراجع الأمتعة والسعر؟', answer: 'افتح «تفاصيل الرحلة» في بطاقة الطيران لمراجعة الأمتعة وتفصيل السعر. راجع الإجمالي لجميع المسافرين قبل المتابعة.' }),
-    published('faq-package', 'faqs', 2, { category: 'package', question: 'ماذا تشمل الباقة السياحية؟', answer: 'افتح الباقة وراجع «الخدمات والجولات المشمولة» وخيارات الفنادق والأسعار. تختلف التفاصيل حسب البرنامج ومدة الإقامة.' }),
-    published('faq-transfer', 'faqs', 3, { category: 'transfer', question: 'ما الفرق بين استقبال واستقبال وتوديع؟', answer: 'الاستقبال يشمل المطار إلى الفندق. الاستقبال والتوديع يضيف الفندق إلى المطار عند المغادرة. يتغير السعر المعروض حسب المدينة والخدمة والسيارة.' }),
-    published('faq-account', 'faqs', 4, { category: 'account', question: 'أين أجد حجوزاتي؟', answer: 'افتح «حجوزاتي» من الشريط السفلي. تنقسم الأمثلة إلى قادمة وسابقة، ويمكن فتح تفاصيل كل رحلة.' }),
-    published('support-id', 'support', 1, { title: 'شلون نكدر نساعدك؟', body: 'راسل فريق YAR لتنسيق طلبك أو الاستفسار عن تفاصيل رحلتك.', whatsapp: '9647831400500', phone: '', buttonLabel: 'تواصل عبر واتساب', message: 'مرحبًا فريق YAR، أحتاج مساعدة بخصوص رحلتي.', hours: '' }),
-  ];
-  const api = { kinds, seed, today, validate, stateOf, live, normalizePayload, saveDraft, publish, discardDraft, archive, restore, move, sanitizeRecords };
+  const api = { kinds, today, validate, stateOf, live, normalizePayload, saveDraft, publish, discardDraft, archive, restore, move, sanitizeRecords };
   globalThis.YARContentModel = api;
   if (typeof window !== 'undefined') window.YARContentModel = api;
 })();

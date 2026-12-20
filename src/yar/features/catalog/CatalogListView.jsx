@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { TableRowsSkeleton } from '../../components/ui/Skeleton';
 import { catalogTypes } from '../../services/models';
@@ -22,25 +24,18 @@ export function CatalogListView({
   loading = false
 }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const config = catalogTypes[catalogKey];
-  const [localProviders] = useState(() => catalogStorage.getRecords('providers'));
-  const allProviders = externalProviders !== undefined ? externalProviders : localProviders;
-  const [localRecords, setLocalRecords] = useState(() => catalogStorage.getRecords(catalogKey));
-  const records = externalRecords !== undefined ? externalRecords : localRecords;
+  // Server records only: without external records from the backend this
+  // list is explicitly unavailable (empty), never filled locally.
+  const allProviders = externalProviders !== undefined ? externalProviders : [];
+  const records = externalRecords !== undefined ? externalRecords : [];
+  const serverUnavailable = externalRecords === undefined;
   const [statusFilter, setStatusFilter] = useState('all');
   const [hotelFilters, setHotelFilters] = useState(emptyHotelFilters);
   const [page, setPage] = useState(1);
   const [previewPhotosRecord, setPreviewPhotosRecord] = useState(null);
   const pageSize = 6;
-
-  // Subscribe to storage
-  React.useEffect(() => {
-    if (externalRecords !== undefined) return undefined;
-    const unsub = catalogStorage.subscribe(() => {
-      setLocalRecords(catalogStorage.getRecords(catalogKey));
-    });
-    return unsub;
-  }, [catalogKey, externalRecords]);
 
   const numFormat = useMemo(() => new Intl.NumberFormat('en-US'), []);
   const num = val => numFormat.format(Number(val) || 0);
@@ -79,7 +74,7 @@ export function CatalogListView({
         ? 'نُقل السجل إلى الأرشيف. يمكن استعادته من تصفية «مؤرشف».'
         : 'استُعيد السجل كمسودة للمراجعة.');
     } catch (err) {
-      toast(err.message);
+      toast(errorText(err, lang));
     }
   };
 
@@ -219,7 +214,7 @@ export function CatalogListView({
       <div className="catalog-summary">
         {[
           ['all', 'إجمالي السجلات'],
-          ['published', 'منشور في المعاينة'],
+          ['published', 'منشور'],
           ['draft', 'مسودات'],
           ['archived', 'مؤرشف']
         ].map(([s, label]) => (
@@ -247,9 +242,9 @@ export function CatalogListView({
               onChange={e => { onSearchChange?.(e.target.value); setPage(1); }}
             />
           </label>
-          <span className="local-preview-note">
+          <span className="catalog-source-note">
             <span className="tiny-dot green"></span>
-            {syncNote || 'التعديلات محفوظة في هذا المتصفح فقط'}
+            {syncNote || (serverUnavailable ? 'غير متاح حاليًا: لا توجد بيانات من الخادم.' : 'البيانات من الخادم.')}
           </span>
         </div>
         {catalogKey === 'hotels' && <HotelFilters records={records} value={hotelFilters} onChange={v => { setHotelFilters(v); setPage(1); }} />}
@@ -312,8 +307,8 @@ export function CatalogListView({
           ) : (
             <div className="empty-state">
               <i><Icon name={config.icon} /></i>
-              <strong>لا توجد سجلات مطابقة</strong>
-              <p>غيّر البحث أو الحالة، أو أضف {config.singular} جديدًا.</p>
+              <strong>{serverUnavailable ? 'غير متاح حاليًا' : 'لا توجد سجلات مطابقة'}</strong>
+              <p>{serverUnavailable ? 'لا توجد بيانات من الخادم لعرضها هنا.' : `غيّر البحث أو الحالة، أو أضف ${config.singular} جديدًا.`}</p>
               <button
                 type="button"
                 className="button secondary"
@@ -355,13 +350,13 @@ export function CatalogListView({
 
       {catalogKey === 'packages' && (
         <div className="catalog-tip">
-          الأسعار المعروضة أمثلة للمعاينة المحلية، وتخص الباقة كاملة للشخص عند حجز شخصين؛ يمكن إضافة عدة خيارات فنادق ضمن البرنامج نفسه.
+          أسعار الباقات من الخادم، وتخص الباقة كاملة للشخص عند حجز شخصين؛ يمكن إضافة عدة خيارات فنادق ضمن البرنامج نفسه.
         </div>
       )}
 
       {catalogKey === 'providers' && (
         <div className="catalog-tip">
-          بيانات المزوّدين وحالات الاتصال توضيحية ضمن المعاينة المحلية، ولا تمثل اتصالًا فعليًا. لا تُحفظ مفاتيح API في هذا النموذج.
+          بيانات المزوّدين وحالات الربط تأتي من الخادم (API 117). لا تُحفظ مفاتيح API في هذا النموذج.
         </div>
       )}
 

@@ -1,267 +1,237 @@
-// Browser-local adapter + Live YAR Odoo 18 Backend API integration.
-import { iraqiPhone, reviewPhones } from './phone';
-import { PREVIEW_ACCOUNTS, PREVIEW_CREDENTIAL } from './previewAccounts';
+// Server-backed account session for the admin dashboard.
+//
+// Accounts, roles and permissions live on the backend only:
+// - sign-in: API 004, current user: API 012, sign-out: API 011
+// - staff/admin accounts: API 092 (list), 093 (create), 094 (update)
+// - account audit: API 207, notifications: API 124-125
+// - password change: API 208, password recovery: API 008 + 007
+// The only thing kept in localStorage is the login session profile
+// (who is signed in, with the role the server reported). No local
+// accounts, credentials, notifications or audit records are stored.
+import { iraqiPhone } from './phone';
 import { authApi, clearStoredTokens, getAccessToken } from '../services/api/authApi';
+import { usersAdminApi } from '../services/api/usersAdminApi';
+import { purgeLegacyBusinessData } from '../services/storage/unavailable';
+
 export { authApi };
+// Legacy key name kept only so older imports keep resolving; account
+// records are never written under it any more (and old copies are purged).
 export const ACCOUNT_KEY = 'YAR_ADMIN_ACCOUNTS_V2';
 const SESSION_KEY = 'YAR_ADMIN_SESSION_V1';
 const listeners = new Set();
-const blank = () => ({ version: 2, users: [], requests: [], notifications: [], audit: [], throttle: {} });
-const read = () => { const raw = localStorage.getItem(ACCOUNT_KEY); const d=raw ? JSON.parse(raw) : blank(); return {...d,users:reviewPhones(d.users)}; };
-export function assignmentUsers() { return read().users.map(u => ({ id:u.id,name:u.name,role:u.role==='booking_employee'?'bookings':u.role,status:u.status,permissions:u.role==='admin'?['bookings','staff']:['bookings'] })); }
-export function legacyUsers() { try { const raw=localStorage.getItem('YAR_ADMIN_STAFF_V1'); const rows=raw?JSON.parse(raw).staff:[];return rows.filter(u=>!read().users.some(a=>a.id===u.id)).map(u=>({...u,status:'inactive',role:['owner','admin'].includes(u.role)?'admin':['bookings','booking_employee'].includes(u.role)?'booking_employee':u.role,username:'',email:'',mustChangePassword:true,sessionVersion:0})); } catch { return []; } }
-
 const emit = () => listeners.forEach(f => f());
 export const subscribeAccounts = f => { listeners.add(f); return () => listeners.delete(f); };
-if (typeof window !== 'undefined') window.addEventListener('storage', e => { if ([ACCOUNT_KEY, SESSION_KEY].includes(e.key)) emit(); });
-function save(data) { localStorage.setItem(ACCOUNT_KEY, JSON.stringify(data)); emit(); }
-const id = () => crypto.randomUUID();
+if (typeof window !== 'undefined') window.addEventListener('storage', e => { if (e.key === SESSION_KEY) emit(); });
+purgeLegacyBusinessData();
+
 const norm = s => String(s || '').trim().toLowerCase();
-const now = () => new Date().toISOString();
-export function passwordPolicy(password) { if (password.length < 10 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) throw new Error('Use at least 10 characters, including a letter and a number.'); }
-export async function hashPassword(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
- const bytes = typeof salt === 'string' ? Uint8Array.from(atob(salt), c => c.charCodeAt(0)) : salt;
- const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
- const hash = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: bytes, iterations: 210000, hash: 'SHA-256' }, key, 256);
- return { salt: btoa(String.fromCharCode(...bytes)), hash: btoa(String.fromCharCode(...new Uint8Array(hash))) };
-}
-async function verify(user, password) { return Boolean(user?.credential && (await hashPassword(password, user.credential.salt)).hash === user.credential.hash); }
-const safe = u => { const { credential, ...rest } = u; return rest; };
-export function syncUserSession(apiUser) {
- if (!apiUser || !apiUser.id) return null;
- const userId = String(apiUser.id);
- const userRole = apiUser.role === 'admin' ? 'admin' : apiUser.role === 'booking_employee' ? 'booking_employee' : null;
- if (!userRole) return null;
- const phoneNum = typeof apiUser.phone === 'string' ? apiUser.phone : '';
+const unavailable = detail => {
+  const error = new Error(`غير متاح حاليًا: ${detail}`);
+  error.code = 'unavailable';
+  return error;
+};
 
- const existingSession = currentAccount();
- if (
-  existingSession &&
-  String(existingSession.id) === userId &&
-  existingSession.name === (apiUser.name || existingSession.name) &&
-  existingSession.role === userRole
- ) {
-  return existingSession;
- }
-
- const d = read();
- let u = d.users.find(x => String(x.id) === userId);
- if (!u) {
-  u = {
-   id: userId,
-   name: apiUser.name || 'Administrator',
-   username: 'admin',
-   phone: phoneNum,
-   phoneE164: phoneNum,
-   phoneReviewRequired: false,
-   role: userRole,
-   status: 'active',
-   mustChangePassword: false,
-   sessionVersion: 1,
-   createdAt: now(),
-  };
-  d.users.push(u);
- } else {
-  u.name = apiUser.name || u.name;
-  u.role = userRole;
-  u.status = 'active';
-  u.mustChangePassword = false;
-  if (phoneNum) {
-   u.phone = phoneNum;
-   u.phoneE164 = phoneNum;
+export function passwordPolicy(password) {
+  if (!password || password.length < 10 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
+    throw new Error('Use at least 10 characters, including a letter and a number.');
   }
- }
+}
 
- const rawSession = localStorage.getItem(SESSION_KEY);
- let sessionObj = rawSession ? JSON.parse(rawSession) : null;
- if (!sessionObj || String(sessionObj.staffId) !== userId) {
-  sessionObj = {
-   staffId: userId,
-   version: u.sessionVersion || 1,
-   expiresAt: Date.now() + 12 * 3600000,
+// Kept for compatibility with older imports. Passwords are verified by
+// the server (API 004); the dashboard never hashes or stores credentials.
+export async function hashPassword() {
+  throw unavailable('كلمات المرور تُدار على الخادم فقط.');
+}
+
+function sessionProfile(apiUser) {
+  const role = apiUser?.role === 'admin' ? 'admin'
+    : apiUser?.role === 'booking_employee' ? 'booking_employee' : null;
+  if (!apiUser?.id || !role) return null;
+  const phone = typeof apiUser.phone === 'string' && apiUser.phone !== 'false' ? apiUser.phone : '';
+  return {
+    id: String(apiUser.id),
+    staffId: String(apiUser.id),
+    name: apiUser.name || '',
+    username: '',
+    email: typeof apiUser.email === 'string' && apiUser.email !== 'false' ? apiUser.email : '',
+    phone,
+    phoneE164: phone,
+    phoneReviewRequired: !phone,
+    role,
+    status: apiUser.active === false ? 'inactive' : 'active',
+    mustChangePassword: false,
+    sessionVersion: 1,
+    expiresAt: Date.now() + 12 * 3600000,
   };
- } else {
-  sessionObj.version = u.sessionVersion || 1;
-  sessionObj.expiresAt = Date.now() + 12 * 3600000;
- }
- localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
- save(d);
- return currentAccount();
+}
+
+export function syncUserSession(apiUser) {
+  const profile = sessionProfile(apiUser);
+  if (!profile || profile.status !== 'active') return null;
+  const existing = currentAccount();
+  if (existing && existing.id === profile.id && existing.name === profile.name && existing.role === profile.role) {
+    return existing;
+  }
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(profile)); } catch { /* session stays in tokens only */ }
+  emit();
+  return currentAccount();
 }
 
 export function currentAccount() {
- const raw = localStorage.getItem(SESSION_KEY); if (!raw) return null;
- try { const s = JSON.parse(raw), u = read().users.find(u => String(u.id) === String(s.staffId)); if (!u || u.status !== 'active' || !['admin','booking_employee'].includes(u.role) || (s.version != null && u.sessionVersion !== s.version) || Date.now() > s.expiresAt) return null; return { ...safe(u), staffId: String(u.id) }; } catch { return null; }
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const profile = JSON.parse(raw);
+    if (!profile?.id || !['admin', 'booking_employee'].includes(profile.role)) return null;
+    if (profile.status !== 'active' || Date.now() > profile.expiresAt) return null;
+    return { ...profile, staffId: String(profile.id) };
+  } catch {
+    return null;
+  }
 }
-function requireUser(admin = false) { const u = currentAccount(); if (!u || u.mustChangePassword || (admin && u.role !== 'admin')) throw new Error('Access denied.'); return u; }
-function audit(d, actor, action, userId) { d.audit.push({ id: id(), actorId: actor?.id, action, userId, at: now() }); }
-function notify(d, recipients, type, title, message, target) { const stamp = now(); for (const u of recipients) d.notifications.push({ id: id(), recipientId: u.id, type, title, message, target, createdAt: stamp, readAt: null }); }
-const admins = d => d.users.filter(u => u.status === 'active' && u.role === 'admin');
-export function listUsers() { requireUser(true); return read().users.map(safe).concat(legacyUsers()); }
-export function listRequests() { requireUser(true); return read().requests; }
-export function listAudit(userId) { const u = requireUser(); if (u.role !== 'admin' && u.id !== userId) throw new Error('Access denied.'); return read().audit.filter(a => !userId || a.userId === userId); }
+
+function requireUser(admin = false) {
+  const u = currentAccount();
+  if (!u || u.mustChangePassword || (admin && u.role !== 'admin')) throw new Error('Access denied.');
+  return u;
+}
+
+// Assignable staff come from the server (API 090 / API 092) through the
+// feature pages. Synchronously, only the signed-in server user is known.
+export function assignmentUsers() {
+  const u = currentAccount();
+  if (!u) return [];
+  return [{
+    id: u.id,
+    name: u.name,
+    role: u.role === 'booking_employee' ? 'bookings' : u.role,
+    status: u.status,
+    permissions: u.role === 'admin' ? ['bookings', 'staff'] : ['bookings'],
+  }];
+}
+
+export function legacyUsers() {
+  return [];
+}
+
 export async function login(identifier, password) {
- const alias=norm(identifier);const d=read();let u;
-
- if (String(identifier || '').includes('@')) {
-  throw new Error('Enter a valid Iraqi mobile number.');
- }
-
- // 1. Attempt live Odoo API login
- let apiError = null;
- try {
+  if (String(identifier || '').includes('@')) {
+    throw new Error('Enter a valid Iraqi mobile number.');
+  }
   const trimmed = String(identifier || '').trim();
   const isPhone = /^\+?[0-9\s()-]{7,}$/.test(trimmed);
   const payload = isPhone ? { login: trimmed, phone: trimmed, password } : { login: trimmed, password };
   const tokens = await authApi.login(payload);
-  if (tokens && tokens.user) {
-   const apiUser = tokens.user;
-   const userId = String(apiUser.id || '');
-   const userRole = apiUser.role === 'admin' ? 'admin' : apiUser.role === 'booking_employee' ? 'booking_employee' : null;
-   if (!userRole || !userId) {
+  const account = tokens?.user ? syncUserSession(tokens.user) : null;
+  if (!account) {
     clearStoredTokens();
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
     const roleErr = new Error('Access denied.');
     roleErr.ar = 'هذا الحساب لا يملك صلاحية الدخول إلى لوحة الإدارة.';
     throw roleErr;
-   }
-   const phoneNum = typeof apiUser.phone === 'string' ? apiUser.phone : '';
-
-   u = d.users.find(x => String(x.id) === userId || (x.username && norm(x.username) === alias));
-   if (!u) {
-    u = {
-     id: userId,
-     name: apiUser.name || 'Administrator',
-     username: alias,
-     phone: phoneNum,
-     phoneE164: phoneNum,
-     phoneReviewRequired: false,
-     role: userRole,
-     status: 'active',
-     mustChangePassword: false,
-     sessionVersion: 1,
-     createdAt: now(),
-    };
-    d.users.push(u);
-   } else {
-    u.name = apiUser.name || u.name;
-    u.role = userRole;
-    u.status = 'active';
-    u.mustChangePassword = false;
-    u.lastLogin = now();
-    if (typeof u.sessionVersion !== 'number') {
-     u.sessionVersion = 1;
-    }
-    if (phoneNum) {
-     u.phone = phoneNum;
-     u.phoneE164 = phoneNum;
-    }
-   }
-   localStorage.setItem(SESSION_KEY, JSON.stringify({ staffId: String(u.id), version: u.sessionVersion, expiresAt: Date.now() + 12 * 3600000 }));
-   save(d);
-   return currentAccount();
   }
- } catch (err) {
-  apiError = err;
- }
-
- // 2. Local fallback is strictly isolated to automated tests (never production/staging)
- if (import.meta.env.MODE !== 'test') {
-  throw apiError || new Error('Incorrect mobile number or password.');
- }
- const preview=PREVIEW_ACCOUNTS.find(a=>a.username===alias);
- if(preview){
-  u=d.users.find(a=>a.username===alias);
-  if(!u){
-   if(!await verify({credential:PREVIEW_CREDENTIAL},password)){
-    const err = new Error('Incorrect mobile number or password.');
-    if (apiError && apiError.ar) err.ar = apiError.ar;
-    throw err;
-   }
-   for(const initial of PREVIEW_ACCOUNTS){if(d.users.some(a=>a.username===initial.username||a.id===initial.id))continue;d.users.push({...initial,localPreview:true,status:'active',mustChangePassword:false,sessionVersion:0,createdAt:now(),credential:{...PREVIEW_CREDENTIAL}});}
-   u=d.users.find(a=>a.username===alias);
-  }
- }else{
-  const phone=iraqiPhone(identifier);
-  u=d.users.find(u=>!u.phoneReviewRequired&&u.phoneE164===phone);
- }
-
- if (!u || !await verify(u, password)) {
-  const err = new Error('Incorrect mobile number or password.');
-  if (apiError && apiError.ar) err.ar = apiError.ar;
-  throw err;
- }
- if (u.status !== 'active' || !['admin','booking_employee'].includes(u.role)) throw new Error('This account is inactive. Contact your administrator.');
- u.lastLogin = now();
- localStorage.setItem(SESSION_KEY, JSON.stringify({ staffId: u.id, version: u.sessionVersion, expiresAt: Date.now() + 12 * 3600000 })); save(d); return currentAccount();
+  return account;
 }
+
 export function logout() {
- const token = getAccessToken();
- clearStoredTokens();
- if (token) {
-  authApi.logout(token).catch(() => {});
- }
- localStorage.removeItem(SESSION_KEY);
- emit();
+  const token = getAccessToken();
+  clearStoredTokens();
+  if (token) authApi.logout(token).catch(() => {});
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+  emit();
 }
-function validateUser(d, input) {
- if (String(input.name || '').trim().length < 2 || (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email))) throw new Error('Enter a full name and a valid optional email.');
- input.phoneE164=iraqiPhone(input.phoneE164 || input.phone);
- if (!['admin','booking_employee'].includes(input.role) || !['active','inactive'].includes(input.status)) throw new Error('Choose a supported role and status.');
- if (d.users.some(u => u.id !== input.id && u.phoneE164 === input.phoneE164)) throw new Error('Mobile number is already in use.');
- const next = d.users.filter(u => u.id !== input.id).concat(input);
- if (!next.some(u => u.status === 'active' && u.role === 'admin')) throw new Error('Cannot deactivate or demote the last active administrator.');
+
+// Synchronous list accessors kept for compatibility: the server lists are
+// asynchronous (API 092 / API 207) and loaded by the users page, so these
+// report an explicit empty state instead of local records.
+export function listUsers() {
+  requireUser(true);
+  return [];
 }
+
+export function listRequests() {
+  requireUser(true);
+  return [];
+}
+
+export function listAudit() {
+  requireUser();
+  return [];
+}
+
 export async function saveUser(input, password, confirmation) {
- const a = requireUser(true), d = read(); input={...input}; validateUser(d, input);
- const old = d.users.find(u => u.id === input.id);
- if (!old && (!password || password !== confirmation)) throw new Error('Passwords must match.');
- if (password) { passwordPolicy(password); if (password !== confirmation) throw new Error('Passwords must match.'); }
- const credential = password ? await hashPassword(password) : old?.credential;
- const u = { ...old, id: input.id || id(), name: input.name.trim(), username: old?.username || '', email: norm(input.email), phone: input.phoneE164, phoneE164:input.phoneE164,phoneReviewRequired:false, role: input.role, status: input.status, mustChangePassword: Boolean(input.mustChangePassword), credential, createdAt: old?.createdAt || now(), createdBy: old?.createdBy || a.name, lastLogin: old?.lastLogin, sessionVersion: (old?.sessionVersion || 0) + (old && (password || old.status !== input.status || old.role !== input.role || old.phoneE164 !== input.phoneE164) ? 1 : 0) };
- // A reviewing administrator keeps their own authorized session after a phone correction.
- if(old?.id===a.id){const s=JSON.parse(localStorage.getItem(SESSION_KEY));s.version=u.sessionVersion;localStorage.setItem(SESSION_KEY,JSON.stringify(s));}
- d.users = d.users.filter(v => v.id !== u.id).concat(u); audit(d,a,old ? 'user.updated' : 'user.created',u.id);
- notify(d,admins(d),'users', old ? ['تم تحديث حساب المستخدم','User account updated'] : ['تم إنشاء حساب المستخدم','User account created'], [u.name,u.name], { page: 'staff', userId: u.id }); save(d); return safe(u);
+  requireUser(true);
+  const data = { ...(input || {}) };
+  if (String(data.name || '').trim().length < 2) throw new Error('Enter a full name.');
+  if (!['admin', 'booking_employee'].includes(data.role)) throw new Error('Choose a supported role.');
+  if (data.id) {
+    // API 094: name / active / role only; phone and password are not
+    // editable through this endpoint.
+    const res = await usersAdminApi.updateUser(data.id, {
+      name: data.name.trim(),
+      active: data.status === 'active',
+      role: data.role,
+    });
+    emit();
+    return { ...data, id: String(res?.id ?? data.id) };
+  }
+  const phone = iraqiPhone(data.phoneE164 || data.phone);
+  if (!password || password !== confirmation) throw new Error('Passwords must match.');
+  passwordPolicy(password);
+  const res = await usersAdminApi.createUser({
+    role: data.role,
+    name: data.name.trim(),
+    phone,
+    password,
+    email: norm(data.email) || undefined,
+  });
+  emit();
+  return { ...data, id: String(res?.id ?? ''), phone, phoneE164: phone, status: 'active' };
 }
+
 export async function changePassword(current, password, confirm) {
- const u = currentAccount(); if (!u) throw new Error('Sign in first.'); const d = read(), stored = d.users.find(v => v.id === u.id);
- if (!await verify(stored,current)) throw new Error('Current password is incorrect.');
- passwordPolicy(password); if (password !== confirm) throw new Error('Passwords must match.'); if (password === current) throw new Error('Choose a different new password.');
- stored.credential = await hashPassword(password); stored.mustChangePassword = false; stored.sessionVersion++;
- const s = JSON.parse(localStorage.getItem(SESSION_KEY)); s.version = stored.sessionVersion; localStorage.setItem(SESSION_KEY,JSON.stringify(s)); audit(d,u,'password.changed',u.id); notify(d,[stored],'security',['تم تغيير كلمة المرور','Password changed'],['تم تحديث كلمة مرور حسابك','Your account password was updated'],null); save(d);
+  requireUser();
+  passwordPolicy(password);
+  if (password !== confirm) throw new Error('Passwords must match.');
+  if (password === current) throw new Error('Choose a different new password.');
+  // API 208; the server revokes sessions, so sign in again afterwards.
+  const res = await authApi.changePassword(current, password);
+  if (res?.login_required) logout();
 }
+
 export function requestReset(identifier) {
- const trimmed = String(identifier || '').trim();
- if (/^\+?[0-9\s()-]{7,}$/.test(trimmed)) {
-  authApi.requestPasswordReset(trimmed).catch(() => {});
- }
- const d = read(), key = iraqiPhone(identifier), last = d.throttle[key] || 0; if (Date.now()-last < 60000) return;
- d.throttle[key] = Date.now(); const u = d.users.find(u => !u.phoneReviewRequired && u.phoneE164 === key);
- if (u?.status === 'active' && ['admin','booking_employee'].includes(u.role) && !d.requests.some(r => r.userId === u.id && r.status === 'pending')) {
- const r = { id:id(),userId:u.id,name:u.name,phoneE164:u.phoneE164,status:'pending',requestedAt:now() }; d.requests.push(r);
- notify(d,admins(d),'requests',['طلب إعادة تعيين كلمة المرور','Password reset request'],[u.name,u.name],{page:'staff',requestId:r.id}); }
- save(d);
+  // API 008 sends the recovery code over WhatsApp; confirmation is API 007.
+  const trimmed = String(identifier || '').trim();
+  if (!/^\+?[0-9\s()-]{7,}$/.test(trimmed)) return Promise.resolve();
+  return authApi.requestPasswordReset(trimmed).then(() => undefined);
 }
-export async function resolveReset(requestId, password, confirm, reject = false) {
- const a=requireUser(true),d=read(),r=d.requests.find(r=>r.id===requestId); if(!r || r.status!=='pending') throw new Error('Request is no longer pending.'); if (!reject && r.userId===a.id) throw new Error('Use Change Password for your own account.');
- if(!reject){ passwordPolicy(password); if(password!==confirm)throw new Error('Passwords must match.'); const u=d.users.find(u=>u.id===r.userId); if(!u)throw new Error('Account not found.'); u.credential=await hashPassword(password);u.mustChangePassword=true;u.sessionVersion++; }
- r.status=reject?'rejected':'resolved';r.reviewedBy=a.name;r.resolvedAt=now();for(const n of d.notifications)if(n.target?.requestId===r.id)n.requestStatus=r.status;notify(d,admins(d),'security',reject?['تم رفض طلب كلمة المرور','Password request rejected']:['تمت إعادة تعيين كلمة المرور','Password reset completed'],[r.name,r.name],{page:'staff',requestId:r.id});audit(d,a,reject?'reset.rejected':'reset.resolved',r.userId);save(d);
+
+export async function resolveReset() {
+  requireUser(true);
+  throw unavailable('لا توجد نقطة نهاية في الكوليكشن لاعتماد إعادة تعيين كلمة مرور مستخدم آخر؛ الاستعادة تتم برمز واتساب (API 008 ثم 007).');
 }
-export async function resetUser(userId,password,confirm) {
- const a=requireUser(true),d=read(),u=d.users.find(u=>u.id===userId);if(!u || u.id===a.id)throw new Error('Use Change Password for your own account.');passwordPolicy(password);if(password!==confirm)throw new Error('Passwords must match.');u.credential=await hashPassword(password);u.mustChangePassword=true;u.sessionVersion++;for(const r of d.requests.filter(r=>r.userId===u.id && r.status==='pending')){r.status='resolved';r.reviewedBy=a.name;r.resolvedAt=now();}audit(d,a,'password.reset',userId);save(d);
+
+export async function resetUser() {
+  requireUser(true);
+  throw unavailable('لا توجد نقطة نهاية في الكوليكشن لإعادة تعيين كلمة مرور مستخدم آخر؛ الاستعادة تتم برمز واتساب (API 008 ثم 007).');
 }
-export function notifications() { const u=requireUser();return read().notifications.filter(n=>n.recipientId===u.id && (u.role==='admin' || !['users','requests'].includes(n.type))).slice().reverse(); }
-export function markRead(ids) { const u=requireUser(),d=read();for(const n of d.notifications)if(n.recipientId===u.id && ids.includes(n.id))n.readAt ||= now();save(d); }
-/** Daily exchange-rate reminder for administrators: one per admin per Baghdad day; marked read once the rate is set. */
-export function ensureRateReminder(date,missing) {
- const a=currentAccount();if(!a || a.mustChangePassword)return;const d=read();let changed=false;
- if(missing){for(const u of admins(d)){if(d.notifications.some(n=>n.recipientId===u.id && n.type==='fx' && n.target?.fxDate===date))continue;notify(d,[u],'fx',['حدّث سعر صرف الدولار لليوم','Update today’s USD rate'],[`لم يُسجَّل سعر التحويل ليوم ${date}. سجّل سعر اليوم قبل إنشاء حجوزات جديدة.`,`No exchange rate recorded for ${date}. Set today’s rate before creating new bookings.`],{fx:true,fxDate:date});changed=true;}}
- else for(const n of d.notifications)if(n.type==='fx' && n.target?.fxDate===date && !n.readAt){n.readAt=now();changed=true;}
- if(changed)save(d);
+
+// Notifications come from the server (API 124-125) in the notification
+// bell; there is no local notification store any more.
+export function notifications() {
+  requireUser();
+  return [];
 }
-export function publishOperation(before,after) {
- const a=currentAccount();if(!a || a.mustChangePassword)return;const d=read();for(const b of after){const old=before.find(v=>v.id===b.id);if(old && JSON.stringify(old)===JSON.stringify(b))continue;
- const type=b.status==='issued'?'tickets':b.status==='cancelled'?'cancellation':old && JSON.stringify(old.receipts)!==JSON.stringify(b.receipts)?'payments':'bookings';
- const targets=d.users.filter(u=>u.status==='active' && (u.role==='admin' || u.role==='booking_employee'));
- notify(d,targets,type,['تحديث الحجز','Booking update'],[`${b.id} · ${b.status}`,`${b.id} · ${b.status}`],{page:'bookings',bookingId:b.id});}save(d);
+
+export function markRead() {
+  requireUser();
 }
+
+// The daily FX reminder was a local notification. There is no endpoint to
+// create one, so this is an explicit no-op: the FX panel itself shows
+// whether today's server rate is missing.
+export function ensureRateReminder() {}
+
+// Operation notifications are created by the server (API 124); nothing is
+// published locally when bookings change.
+export function publishOperation() {}

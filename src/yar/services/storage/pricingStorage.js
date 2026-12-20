@@ -1,9 +1,13 @@
 import { assertCan } from '../../auth/access';
 import { pricingEngine as E } from '../models';
-import { catalogStorage } from './catalogStorage';
+import { UNAVAILABLE_NOTICE, unavailableError, purgeLegacyBusinessData } from './unavailable';
 
-const STORAGE = 'YAR_ADMIN_PRICING_V1';
-const clone = value => JSON.parse(JSON.stringify(value));
+// Server-only pricing rules. Rules come from the backend (API 084-086,
+// commercial rules API 190-192, preview API 116) and are handled by the
+// pricing page; this module keeps no local copy, so without server rules
+// it is empty and writes fail explicitly instead of saving in the browser.
+// The pure normalize/validate helpers below operate on server records.
+purgeLegacyBusinessData();
 
 export function normalize(source) {
   const rule = source && typeof source === 'object' ? source : {};
@@ -28,65 +32,13 @@ export function structuralError(rule) {
   return E.validate(rule, [], references);
 }
 
+
 class PricingStorage {
   constructor() {
     this.rules = [];
     this.deleted = null;
-    this.notice = '';
+    this.notice = UNAVAILABLE_NOTICE;
     this.listeners = new Set();
-    this.init();
-  }
-
-  getProviders() {
-    return catalogStorage.getRecords('providers');
-  }
-
-  init() {
-    let source = E.seed;
-    try {
-      const raw = localStorage.getItem(STORAGE);
-      if (raw !== null) {
-        const saved = JSON.parse(raw);
-        if (saved?.version !== 1 || !Array.isArray(saved.rules)) throw new Error('invalid-storage');
-        source = saved.rules;
-        if (saved.deleted?.rule) {
-          const rule = normalize(saved.deleted.rule);
-          if (rule.id && !structuralError(rule)) {
-            this.deleted = { rule, index: Number.isInteger(saved.deleted.index) ? saved.deleted.index : 0 };
-          }
-        }
-      }
-    } catch {
-      this.notice = 'تعذر قراءة القواعد المحفوظة؛ تُعرض القواعد التجريبية الأساسية.';
-    }
-
-    const accepted = [];
-    for (const sourceRule of (Array.isArray(source) ? source : [])) {
-      const rule = normalize(sourceRule);
-      if (!rule.id || accepted.some(item => item.id === rule.id) || structuralError(rule)) {
-        // skipped
-      } else {
-        accepted.push(rule);
-      }
-    }
-    this.rules = accepted;
-  }
-
-  persist(next, deleted = this.deleted) {
-    const payload = {
-      version: 1,
-      rules: clone(next),
-      deleted: deleted?.rule ? { rule: clone(deleted.rule), index: deleted.index } : null
-    };
-    try {
-      localStorage.setItem(STORAGE, JSON.stringify(payload));
-      this.rules = clone(next);
-      this.deleted = deleted;
-      this.notify();
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   subscribe(listener) {
@@ -101,76 +53,45 @@ class PricingStorage {
   }
 
   getRules() {
-    return clone(this.rules);
+    return [];
+  }
+
+  getProviders() {
+    return [];
   }
 
   getCalculationRules() {
-    const currentProviders = this.getProviders();
-    return this.rules.filter(rule => !E.validate(rule, this.rules, currentProviders));
+    return [];
   }
 
-  saveRule(rule) {
-    assertCan('pricing.manage');
-    const normalizedRule = normalize(rule);
-    const existingIndex = this.rules.findIndex(item => item.id === normalizedRule.id);
-    const currentProviders = this.getProviders();
-
-    if (!normalizedRule.id) {
-      normalizedRule.id = `pricing-${normalizedRule.kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    }
-
-    const next = clone(this.rules);
-    if (existingIndex >= 0) {
-      next[existingIndex] = normalizedRule;
-    } else {
-      next.unshift(normalizedRule);
-    }
-
-    const error = E.validate(normalizedRule, next, currentProviders);
-    if (error) throw new Error(error);
-
-    if (!this.persist(next)) {
-      throw new Error('مساحة التخزين غير متاحة؛ لم يُحفظ التعديل.');
-    }
-    return normalizedRule;
+  calculate(simContext) {
+    return E.calculate([], simContext, []);
   }
 
-  toggleRule(id, enabled) {
+  saveRule() {
     assertCan('pricing.manage');
-    const index = this.rules.findIndex(r => r.id === id);
-    if (index < 0) return;
-    const next = clone(this.rules);
-    next[index].enabled = enabled;
-    this.persist(next);
+    throw unavailableError('حفظ قواعد التسعير يتم على الخادم فقط (API 084-086)، وهذا المسار غير مربوط بنقطة نهاية.');
   }
 
-  deleteRule(id) {
+  toggleRule() {
     assertCan('pricing.manage');
-    const index = this.rules.findIndex(r => r.id === id);
-    if (index < 0) return;
-    const rule = this.rules[index];
-    const next = clone(this.rules);
-    next.splice(index, 1);
-    this.persist(next, { rule: clone(rule), index });
-    return rule;
+    throw unavailableError('تفعيل قواعد التسعير يتم على الخادم فقط (API 086)، وهذا المسار غير مربوط بنقطة نهاية.');
+  }
+
+  deleteRule() {
+    assertCan('pricing.manage');
+    throw unavailableError('حذف قواعد التسعير يتم على الخادم فقط، وهذا المسار غير مربوط بنقطة نهاية.');
   }
 
   undoDelete() {
     assertCan('pricing.manage');
-    if (!this.deleted?.rule) return null;
-    const { rule, index } = this.deleted;
-    const next = clone(this.rules);
-    next.splice(Math.min(index, next.length), 0, clone(rule));
-    this.persist(next, null);
-    return rule;
+    throw unavailableError('استعادة قواعد التسعير المحذوفة غير متاحة حاليًا.');
   }
 
-  calculate(simContext) {
-    const usableRules = this.getCalculationRules();
-    return E.calculate(usableRules, simContext, this.getProviders());
+  restoreDeleted() {
+    return this.undoDelete();
   }
 }
 
 export const pricingStorage = new PricingStorage();
 export default pricingStorage;
-

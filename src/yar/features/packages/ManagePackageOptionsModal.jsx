@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 
 export function ManagePackageOptionsModal({
@@ -15,6 +16,7 @@ export function ManagePackageOptionsModal({
 }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const [options, setOptions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -40,7 +42,7 @@ export function ManagePackageOptionsModal({
       );
       setOptions(pkgOptions);
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'فشل تحميل خيارات الباقة.'));
+      setErrorMsg(errorText(err, lang, 'فشل تحميل خيارات الباقة.'));
     } finally {
       setIsLoading(false);
     }
@@ -58,21 +60,25 @@ export function ManagePackageOptionsModal({
   const handleCreateOption = async (e) => {
     e.preventDefault();
     if (!optName.trim()) return;
+    if (!(Number(optPriceUsd) > 0)) {
+      toast({ ar: 'اكتب سعر بيع الخيار؛ لا يُستبدل بسعر الباقة تلقائيًا.', en: 'Enter the option selling price; it is not replaced with the package price.' }, 'error');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const payload = {
         service_id: Number(packageItem.id),
         name: optName.trim(),
-        price_usd: Number(optPriceUsd) > 0 ? Number(optPriceUsd) : Number(packageItem.price_usd || 0),
+        price_usd: Number(optPriceUsd),
         supplier_cost_usd: Number(optSupplierCostUsd) > 0 ? Number(optSupplierCostUsd) : undefined,
-        capacity: Number(optCapacity) > 0 ? Number(optCapacity) : 2,
+        capacity: Number(optCapacity) > 0 ? Number(optCapacity) : undefined,
         nights: Number(optNights) > 0 ? Number(optNights) : undefined,
         active: true,
       };
 
       // API 082 | POST /api/v1/admin/service-options
       const created = await catalogAdminApi.createServiceOption(payload);
-      toast(`تمت إضافة الفئة «${created.name}» للباقة بنجاح.`);
+      toast({ ar: `تمت إضافة الفئة «${created.name}» للباقة بنجاح.`, en: `Category “${created.name}” added to the package successfully.` });
       setOptName('');
       setOptPriceUsd('');
       setOptSupplierCostUsd('');
@@ -80,7 +86,7 @@ export function ManagePackageOptionsModal({
       await loadOptions();
       await onUpdated?.();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'فشل حفظ الفئة على السيرفر.'));
+      toast(errorText(err, lang, 'فشل حفظ الفئة على السيرفر.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -91,11 +97,11 @@ export function ManagePackageOptionsModal({
       const nextActive = !opt.active;
       // API 083 | PATCH /api/v1/admin/service-options/{record_id}
       await catalogAdminApi.updateServiceOption(opt.id, { active: nextActive });
-      toast(nextActive ? `تم تفعيل فئة «${opt.name}».` : `تم تعطيل فئة «${opt.name}».`);
+      toast(nextActive ? { ar: `تم تفعيل فئة «${opt.name}».`, en: `Category “${opt.name}” enabled.` } : { ar: `تم تعطيل فئة «${opt.name}».`, en: `Category “${opt.name}” disabled.` });
       await loadOptions();
       await onUpdated?.();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة الفئة.'));
+      toast(errorText(err, lang, 'تعذر تحديث حالة الفئة.'));
     }
   };
 

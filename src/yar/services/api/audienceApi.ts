@@ -1,4 +1,4 @@
-import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
 
 export interface AudienceCustomer {
   id: number;
@@ -29,6 +29,46 @@ export interface InsightsQueryParams {
   platform?: 'all' | 'android' | 'ios' | 'web' | string;
   service_type?: 'all' | 'hotel' | 'package' | 'car' | 'transfer' | 'tour' | 'flight' | string;
   limit?: number;
+  page?: number;
+}
+
+export interface CustomerItem {
+  id: number;
+  name: string;
+  phone: string;
+  email: string;
+  city: string;
+  active: boolean;
+  verified: boolean;
+  [key: string]: unknown;
+}
+
+export interface CustomerDetails extends CustomerItem {
+  bookings_total: number;
+  bookings: Array<Record<string, unknown>>;
+  limit: number;
+  offset: number;
+}
+
+export interface InsightsAudienceData {
+  synthetic_data?: boolean;
+  period?: { from?: string; to?: string; platform?: string };
+  scope?: string;
+  time_zone?: string;
+  accounts: Array<{
+    user_id: number;
+    name: string;
+    sessions: number;
+    account_active: boolean;
+    primary_interest_service: string | null;
+  }>;
+  accounts_total: number;
+  page: number;
+  limit: number;
+  anonymous_sessions: number;
+  guest_sessions_by_platform: Array<{ platform: string; sessions: number }>;
+  guest_identity?: string;
+  [key: string]: unknown;
 }
 
 export interface InsightsOverviewData {
@@ -103,6 +143,7 @@ function buildInsightsQuery(params: InsightsQueryParams = {}): string {
   if (params.platform && params.platform !== 'all') query.set('platform', params.platform);
   if (params.service_type && params.service_type !== 'all') query.set('service_type', params.service_type);
   if (params.limit != null) query.set('limit', String(Math.min(100, Math.max(1, params.limit))));
+  if (params.page != null) query.set('page', String(Math.max(1, params.page)));
   return query.toString();
 }
 
@@ -169,6 +210,59 @@ export const audienceApi = {
       );
     }
     return response.blob();
+  },
+  /** API 205 | GET /api/v1/admin/customers */
+  async getCustomers(
+    params: { limit?: number; offset?: number; q?: string; active?: boolean } = {},
+  ): Promise<{ items: CustomerItem[]; total: number; limit: number; offset: number }> {
+    const query = new URLSearchParams();
+    query.set('limit', String(Math.min(100, Math.max(1, params.limit ?? 100))));
+    query.set('offset', String(Math.max(0, params.offset ?? 0)));
+    if (params.q) query.set('q', params.q);
+    if (params.active != null) query.set('active', params.active ? 'true' : 'false');
+    const data = await read<{
+      items?: CustomerItem[];
+      total?: number;
+      limit?: number;
+      offset?: number;
+    }>(
+      await fetchWithAuth(`${getApiBaseUrl()}/api/v1/admin/customers?${query.toString()}`),
+      'تعذر جلب قائمة العملاء من الخادم.',
+    );
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      total: Number(data?.total || 0),
+      limit: Number(data?.limit || params.limit || 100),
+      offset: Number(data?.offset || 0),
+    };
+  },
+  /** API 206 | GET /api/v1/admin/customers/{user_id} */
+  async getCustomer(
+    userId: number | string,
+    params: { limit?: number; offset?: number } = {},
+  ): Promise<CustomerDetails> {
+    const query = new URLSearchParams({
+      limit: String(Math.min(100, Math.max(1, params.limit ?? 50))),
+      offset: String(Math.max(0, params.offset ?? 0)),
+    });
+    return read<CustomerDetails>(
+      await fetchWithAuth(
+        `${getApiBaseUrl()}/api/v1/admin/customers/${encodeURIComponent(userId)}?${query.toString()}`,
+      ),
+      'تعذر جلب تفاصيل العميل من الخادم.',
+    );
+  },
+  /** API 169 | GET /api/v1/admin/insights/audience */
+  async getInsightsAudience(
+    params: InsightsQueryParams = {},
+  ): Promise<InsightsAudienceData> {
+    const qs = buildInsightsQuery(params);
+    return read<InsightsAudienceData>(
+      await fetchWithAuth(
+        `${getApiBaseUrl()}/api/v1/admin/insights/audience${qs ? `?${qs}` : ''}`,
+      ),
+      'تعذر جلب تحليلات الزوار والجمهور.',
+    );
   },
   async updateUser(
     id: number,

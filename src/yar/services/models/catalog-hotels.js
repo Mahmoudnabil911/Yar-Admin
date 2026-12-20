@@ -3,12 +3,6 @@ import {hotelFields} from './hotel-schema.js';
 (() => {
   'use strict';
 
-  const photos = [
-    'assets/external/image-03.jpg',
-    'assets/external/image-02.jpg',
-    'assets/external/image-06.jpg',
-  ];
-  const cancellationPolicy = 'سياسة الإلغاء في هذا النموذج غير معتمدة؛ تُراجع السياسة النهائية مع الفريق قبل الحجز.';
   const validDate = value => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
     const date = new Date(value + 'T00:00:00Z');
@@ -81,7 +75,7 @@ import {hotelFields} from './hotel-schema.js';
     singular: 'فندق',
     addLabel: 'إضافة فندق',
     icon: 'hotel',
-    description: 'نظّم الفنادق ومرافقها وغرفها وإطلالاتها وأسرّتها وخطط وجباتها وأسعارها وتوافرها. البيانات والصور والأسعار المعروضة أمثلة للمعاينة المحلية وليست عروضًا مؤكدة.',
+    description: 'نظّم الفنادق ومرافقها وغرفها وإطلالاتها وأسرّتها وخطط وجباتها وأسعارها وتوافرها. البيانات تأتي من الخادم فقط.',
     searchPlaceholder: 'ابحث باسم الفندق أو المدينة أو العنوان…',
     columns: [
       { key: 'name', label: 'الفندق' },
@@ -100,41 +94,6 @@ import {hotelFields} from './hotel-schema.js';
       { key: 'status', label: 'الحالة', format: 'status' },
     ],
     fields: hotelFields,
-    seed: [
-      {
-        id: 'hotel-yar-gardens', name: 'فندق حدائق يار', city: 'مشهد', stars: 5,
-        address: 'مشهد، شارع الإمام الرضا، بالقرب من الحرم',
-        description: 'إقامة مريحة في قلب مشهد مع غرف واسعة وخدمة استقبال على مدار الساعة. صور وبيانات توضيحية للنموذج.',
-        checkIn: '14:00', checkOut: '12:00', cancellationPolicy,
-        photos: [photos[0]], status: 'published',
-        rooms: [
-          { name: 'غرفة قياسية مزدوجة', capacity: 2, nightlyPrice: 145000, breakfast: true, photos: [photos[0]], availability: [] },
-          { name: 'غرفة كومفورت', capacity: 3, nightlyPrice: 180000, breakfast: true, photos: [], availability: [] },
-        ],
-      },
-      {
-        id: 'hotel-afaq', name: 'فندق أفق', city: 'طهران', stars: 4,
-        address: 'طهران، وسط المدينة، شارع ولي عصر',
-        description: 'فندق عملي قريب من معالم طهران ومناطق التسوق، مع خيارات غرف للأفراد والعائلات. بيانات توضيحية للنموذج.',
-        checkIn: '14:00', checkOut: '12:00', cancellationPolicy,
-        photos: [photos[1]], status: 'published',
-        rooms: [
-          { name: 'غرفة قياسية مزدوجة', capacity: 2, nightlyPrice: 105000, breakfast: false, photos: [photos[1]], availability: [] },
-          { name: 'غرفة كومفورت', capacity: 3, nightlyPrice: 140000, breakfast: false, photos: [], availability: [] },
-        ],
-      },
-      {
-        id: 'hotel-naseem', name: 'فندق نسيم', city: 'شيراز', stars: 3,
-        address: 'شيراز، مركز المدينة، بالقرب من بازار وكيل',
-        description: 'خيار اقتصادي لاستكشاف شيراز ومواقعها الثقافية، مع غرف هادئة وخدمة ودودة. بيانات توضيحية للنموذج.',
-        checkIn: '14:00', checkOut: '12:00', cancellationPolicy,
-        photos: [photos[2]], status: 'draft',
-        rooms: [
-          { name: 'غرفة قياسية مزدوجة', capacity: 2, nightlyPrice: 75000, breakfast: false, photos: [photos[2]], availability: [] },
-          { name: 'غرفة عائلية', capacity: 4, nightlyPrice: 110000, breakfast: true, photos: [], availability: [] },
-        ],
-      },
-    ],
     validate: validateHotel,
   };
 })();

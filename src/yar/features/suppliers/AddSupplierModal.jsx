@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { suppliersApi } from '../../services/api/suppliersApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 
 export function AddSupplierModal({ onClose, onCreated }) {
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -18,6 +20,8 @@ export function AddSupplierModal({ onClose, onCreated }) {
   const [coverageCities, setCoverageCities] = useState('');
   const [environment, setEnvironment] = useState('test');
   const [notes, setNotes] = useState('');
+  const [active, setActive] = useState(true);
+  const [operatingEnabled, setOperatingEnabled] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -49,15 +53,15 @@ export function AddSupplierModal({ onClose, onCreated }) {
         coverage_cities: coverageCities.trim() || undefined,
         environment,
         notes: notes.trim() || undefined,
-        active: true,
-        operating_enabled: true,
+        active,
+        operating_enabled: operatingEnabled,
       });
 
-      toast('تم إنشاء المورّد بنجاح على الخادم.');
+      toast({ ar: 'تم إنشاء المورّد بنجاح على الخادم.', en: 'Supplier created successfully on the server.' });
       onCreated?.(res);
       onClose();
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, undefined, 'تعذر إنشاء المورّد على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'تعذر إنشاء المورّد على الخادم.'));
     } finally {
       setSubmitting(false);
     }
@@ -104,7 +108,8 @@ export function AddSupplierModal({ onClose, onCreated }) {
           <select value={serviceType} onChange={e => setServiceType(e.target.value)} required disabled={submitting}>
             <option value="flight">طيران (Flight)</option>
             <option value="hotel">فنادق (Hotel)</option>
-            <option value="car">نقل وسيارات (Transfer)</option>
+            <option value="car">سيارات (Car)</option>
+            <option value="transfer">نقل واستقبال (Transfer)</option>
             <option value="tour">جولات سياحية (Tour)</option>
             <option value="package">باقات سفر (Package)</option>
           </select>
@@ -195,7 +200,15 @@ export function AddSupplierModal({ onClose, onCreated }) {
         </label>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 12 }} className="wide">
-          <button type="submit" className="button primary" style={{ flex: 1 }} disabled={submitting}>
+          <label className="ops-field" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />
+          <span>المورّد مفعّل</span>
+        </label>
+        <label className="ops-field" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input type="checkbox" checked={operatingEnabled} onChange={e => setOperatingEnabled(e.target.checked)} />
+          <span>التشغيل مفعّل</span>
+        </label>
+        <button type="submit" className="button primary" style={{ flex: 1 }} disabled={submitting}>
             {submitting ? 'جاري الحفظ على الخادم...' : 'حفظ المورّد الجديد'}
           </button>
           <button type="button" className="button secondary" onClick={onClose} disabled={submitting}>

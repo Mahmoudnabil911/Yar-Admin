@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { TableRowsSkeleton } from '../../components/ui/Skeleton';
 import { operationsModel as M } from '../../services/models';
@@ -11,6 +13,7 @@ const amount = value => new Intl.NumberFormat('en-US').format(Number(value) || 0
 
 export function ReportsPage({ searchQuery = '', onSearchChange }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const [rows, setRows] = useState([]);
   const [serverReport, setServerReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -27,9 +30,20 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
     setLoading(true);
     setError('');
     try {
+      // API 113 accepts date/service/state filters; send the active ones so
+      // the aggregates match the page filters instead of always being global.
+      const stateMap = { awaiting: 'pending' };
+      const reportParams = {
+        ...(filters.startDate ? { date_from: filters.startDate } : {}),
+        ...(filters.endDate ? { date_to: filters.endDate } : {}),
+        ...(filters.service !== 'all' ? { service_type: filters.service } : {}),
+        ...(filters.status !== 'all'
+          ? { state: stateMap[filters.status] || filters.status }
+          : {}),
+      };
       const [bookingsRes, reportRes] = await Promise.allSettled([
         bookingsApi.listBookings({ limit: 100 }),
-        reportsApi.getBookingsReport(),
+        reportsApi.getBookingsReport(reportParams, true),
       ]);
 
       if (bookingsRes.status === 'fulfilled' && bookingsRes.value?.items) {
@@ -45,15 +59,15 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
 
       if (bookingsRes.status === 'rejected' && reportRes.status === 'rejected') {
         const err = reportRes.reason || bookingsRes.reason;
-        setError(err?.ar || err?.message || 'تعذر تحميل بيانات التقارير من الخادم.');
+        setError(errorText(err, lang, 'تعذر تحميل بيانات التقارير من الخادم.'));
       }
     } catch (err) {
       console.warn('Reports loading failed:', err);
-      setError(err?.ar || err?.message || 'تعذر تحميل التقارير.');
+      setError(errorText(err, lang, 'تعذر تحميل التقارير.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filters.startDate, filters.endDate, filters.service, filters.status, lang]);
 
   useEffect(() => {
     load();
@@ -92,14 +106,6 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
     });
   }, [rows, filters, searchQuery]);
 
-  const isFiltered =
-    filters.service !== 'all' ||
-    filters.status !== 'all' ||
-    filters.paymentStatus !== 'all' ||
-    Boolean(filters.startDate) ||
-    Boolean(filters.endDate) ||
-    Boolean(searchQuery.trim());
-
   const totals = useMemo(() => {
     const calculated = filtered.reduce(
       (acc, row) => ({
@@ -113,8 +119,12 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
       { count: 0, issued: 0, total: 0, collected: 0, refunded: 0, due: 0 }
     );
 
-    // If no filters are active, complement with authoritative backend reports data when available
-    if (!isFiltered && serverReport) {
+    // Server aggregates (API 113) already carry date/service/state filters;
+    // they only diverge from the table when payment/search filters (which
+    // the endpoint does not accept) are active.
+    const serverMatchesTable =
+      filters.paymentStatus === 'all' && !searchQuery.trim();
+    if (serverMatchesTable && serverReport) {
       const confirmedOrIssued =
         (serverReport.by_state?.confirmed || 0) + (serverReport.by_state?.issued || 0);
       return {
@@ -123,12 +133,17 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
         total: serverReport.sales_iqd ?? calculated.total,
         collected: serverReport.collected_iqd ?? calculated.collected,
         refunded: calculated.refunded,
-        due: Math.max(0, (serverReport.sales_iqd ?? calculated.total) - (serverReport.collected_iqd ?? calculated.collected)),
+        due: Math.max(
+          0,
+          (serverReport.sales_iqd ?? calculated.total) -
+            (serverReport.collected_iqd ?? calculated.collected) +
+            calculated.refunded,
+        ),
       };
     }
 
     return calculated;
-  }, [filtered, isFiltered, serverReport]);
+  }, [filtered, filters.paymentStatus, searchQuery, serverReport]);
 
   const exportCsv = () => {
     const data = [
@@ -170,7 +185,7 @@ export function ReportsPage({ searchQuery = '', onSearchChange }) {
     anchor.download = `YAR-booking-report-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('تم تصدير التقرير من بيانات الخادم.');
+    toast({ ar: 'تم تصدير التقرير من بيانات الخادم.', en: 'Report exported from server data.' });
   };
 
   return (

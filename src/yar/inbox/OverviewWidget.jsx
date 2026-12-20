@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Mail, ArrowUpRight } from 'lucide-react';
-import { useWords } from '../accounts/AccountUI';
+import { useT } from '../i18n/prefs';
 import { inboxApi } from '../services/api/inboxApi';
 import { INQUIRY_STATUSES } from './service';
 import './inbox.css';
 
 export default function OverviewWidget({ onNavigate }) {
-  const t = useWords();
+  const t = useT();
   const [counts, setCounts] = useState(null);
 
   useEffect(() => {

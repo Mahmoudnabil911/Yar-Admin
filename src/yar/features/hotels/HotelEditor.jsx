@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { errorText } from '../../i18n/errorText';
 import {
   Info, ConciergeBell, ScrollText, BedDouble, BadgePercent, CalendarRange, Images, ClipboardCheck, Plus, Trash2, Copy, ChevronDown,
   ArrowRight, ArrowLeft, Save, TriangleAlert, CircleCheck, Users, Sparkles, MapPin, Clock, Layers, Tag, Utensils,
@@ -125,7 +126,7 @@ export default function HotelEditor({ recordId, onBack }) {
       const saved = await catalogStorage.saveForm('hotels', candidate, form);
       toast(t(`تم حفظ ${saved.name}.`, `${saved.name} saved.`));
       onBack();
-    } catch (err) { setError(err.message); } finally { setSaving(false); }
+    } catch (err) { setError(errorText(err, lang)); } finally { setSaving(false); }
   };
 
   const tabIndex = TABS.findIndex(x => x[0] === tab);

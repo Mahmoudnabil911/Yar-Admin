@@ -10,7 +10,8 @@
  * - GET  /api/v1/admin/services        (API 078 | عرض الباقات والنقل والجولات والسيارات)
  * - POST /api/v1/admin/services        (API 079 | إنشاء خدمة جديدة)
  * - GET  /api/v1/admin/service-options (API 081 | عرض خيارات الخدمات)
- * - GET  /api/v1/admin/users           (API 092 | عرض حسابات النظام والعملاء)
+ * - POST /api/v1/admin/hotels/{id}/media (API 161 | رفع صورة/فيديو فندق)
+ * - POST /api/v1/admin/rooms/{id}/media  (API 162 | رفع صورة/فيديو غرفة)
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
@@ -24,7 +25,8 @@ export interface AdminHotelItem {
   description?: string | false;
   stars?: number;
   facilities?: Record<string, unknown> | false;
-  gallery?: Record<string, unknown> | false;
+  // Schema: array of image/media URI strings (max 30).
+  gallery?: string[] | false;
   check_in_time?: string | false;
   check_out_time?: string | false;
   cancellation_policy?: string | false;
@@ -45,7 +47,8 @@ export interface AdminRoomItem {
   occupancy?: number;
   units_total?: number;
   amenities?: Record<string, unknown> | false;
-  gallery?: Record<string, unknown> | false;
+  // Schema: array of image/media URI strings (max 30).
+  gallery?: string[] | false;
   cancellation_policy?: string | false;
   active?: boolean;
   [key: string]: unknown;
@@ -108,18 +111,76 @@ export interface AdminServiceOptionItem {
   [key: string]: unknown;
 }
 
-export interface AdminUserItem {
-  id: number;
-  name: string;
-  role?: string;
-  phone?: string;
-  active?: boolean;
-  verified?: boolean;
-  [key: string]: unknown;
-}
-
 async function handleResponse<T>(res: Response, fallbackMsg: string): Promise<T> {
   return parseApiResponse<T>(res, fallbackMsg);
+}
+
+// Admin_* write schemas are additionalProperties: false. Every create/update
+// body is filtered through the documented field list so UI-only keys
+// (id, hotel_name, status labels, ...) can never reach the server.
+const HOTEL_FIELDS = [
+  'name', 'city', 'country', 'address', 'description', 'stars', 'facilities',
+  'gallery', 'check_in_time', 'check_out_time', 'cancellation_policy',
+  'published', 'active', 'supplier_id', 'video_url', 'name_en', 'code',
+  'hotel_type', 'area', 'maps_url', 'landmarks', 'description_en', 'website',
+  'phone', 'reception_hours', 'property_policies', 'children_policy',
+  'extra_bed_policy', 'pet_policy', 'smoking_policy', 'latitude', 'longitude',
+  'min_check_in_age', 'gallery_details',
+] as const;
+const ROOM_FIELDS = [
+  'hotel_id', 'name', 'code', 'description', 'view_type', 'beds', 'occupancy',
+  'units_total', 'amenities', 'gallery', 'cancellation_policy', 'active',
+  'name_en', 'category', 'beds_detail', 'size', 'max_adults', 'max_children',
+  'standard_adults', 'extra_adult_allowed', 'extra_child_allowed',
+  'extra_bed_available', 'baby_cot_available', 'private_bathroom',
+  'smoking_allowed', 'gallery_details',
+] as const;
+const ROOM_RATE_FIELDS = [
+  'room_id', 'name', 'date_from', 'date_to', 'meal_plan', 'price_usd',
+  'supplier_cost_usd', 'refundability', 'cancellation_policy',
+  'min_stay_nights', 'active', 'name_en', 'rate_type', 'second_meal',
+  'price_basis', 'included_guests', 'extra_adult_charge_usd',
+  'child_charge_usd', 'extra_bed_charge_usd', 'extra_adult_cost_usd',
+  'child_cost_usd', 'extra_bed_cost_usd', 'meal_details',
+] as const;
+const SERVICE_FIELDS = [
+  'name', 'service_type', 'description', 'city', 'pickup_location',
+  'dropoff_location', 'duration_minutes', 'capacity', 'price_usd',
+  'supplier_cost_usd', 'supplier_id', 'media', 'attributes', 'published',
+  'active', 'car_model', 'luggage_capacity', 'fleet_units', 'inventory_units',
+  'destinations', 'duration_days', 'departure_schedule', 'inclusions',
+  'exclusions', 'itinerary', 'duration_notes', 'price_basis', 'minimum_guests',
+] as const;
+const SERVICE_OPTION_FIELDS = [
+  'service_id', 'name', 'position', 'nights', 'hotel_id', 'supplier_id',
+  'price_usd', 'supplier_cost_usd', 'capacity', 'options', 'active',
+] as const;
+const CAR_CITY_RATE_FIELDS = [
+  'service_id', 'city', 'pickup_price_usd', 'roundtrip_price_usd',
+  'pickup_supplier_cost_usd', 'roundtrip_supplier_cost_usd', 'active',
+] as const;
+
+function pickFields(
+  payload: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = payload[field];
+    if (value === undefined) continue;
+    // Odoo false placeholders for optional relations are not valid ids.
+    if (value === false && field.endsWith('_id')) continue;
+    body[field] = value;
+  }
+  if (Array.isArray(body.gallery)) {
+    body.gallery = (body.gallery as unknown[]).filter(
+      (uri) => typeof uri === 'string' && uri.trim(),
+    );
+  }
+  if (typeof body.meal_plan === 'string') {
+    body.meal_plan = body.meal_plan.toLowerCase();
+  }
+  return body;
 }
 
 interface CachedItem<T> {
@@ -187,7 +248,7 @@ export const catalogAdminApi = {
     description?: string;
     stars?: number;
     facilities?: Record<string, unknown>;
-    gallery?: Record<string, unknown>;
+    gallery?: string[];
     check_in_time?: string;
     check_out_time?: string;
     cancellation_policy?: string;
@@ -197,22 +258,14 @@ export const catalogAdminApi = {
   }): Promise<AdminHotelItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
-    const body: Record<string, unknown> = {
-      name: payload.name,
-      active: payload.active !== undefined ? payload.active : true,
-      published: payload.published !== undefined ? payload.published : true,
-    };
-    if (payload.city) body.city = payload.city;
-    if (payload.country) body.country = payload.country;
-    if (payload.address) body.address = payload.address;
-    if (payload.description) body.description = payload.description;
-    if (payload.stars !== undefined) body.stars = payload.stars;
-    if (payload.facilities) body.facilities = payload.facilities;
-    if (payload.gallery) body.gallery = payload.gallery;
-    if (payload.check_in_time) body.check_in_time = payload.check_in_time;
-    if (payload.check_out_time) body.check_out_time = payload.check_out_time;
-    if (payload.cancellation_policy) body.cancellation_policy = payload.cancellation_policy;
-    if (payload.supplier_id) body.supplier_id = payload.supplier_id;
+    // Only fields the caller actually set are sent; active/published are
+    // explicit form choices, never invented here.
+    const body = pickFields(
+      Object.fromEntries(
+        Object.entries(payload).filter(([, v]) => v !== '' && v !== null),
+      ) as Record<string, unknown>,
+      HOTEL_FIELDS,
+    );
 
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/hotels`, {
       method: 'POST',
@@ -220,7 +273,7 @@ export const catalogAdminApi = {
     });
     const data = await handleResponse<{ id: number } | number>(res, 'فشل إنشاء الفندق على الخادم.');
     const id = typeof data === 'object' && data !== null && 'id' in data ? data.id : (data as number);
-    return { ...payload, id, active: body.active as boolean, published: body.published as boolean };
+    return { ...payload, id };
   },
 
   /**
@@ -231,7 +284,7 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/hotels/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, HOTEL_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل بيانات الفندق على الخادم.');
   },
@@ -240,18 +293,23 @@ export const catalogAdminApi = {
    * API 072 | عرض غرف الفنادق | GET /api/v1/admin/rooms
    */
   async getRooms(params?: { hotel_id?: number }, force = false): Promise<{ items: AdminRoomItem[] }> {
-    const cacheKey = `rooms_${params?.hotel_id || 'all'}`;
-    return fetchCatalogWithDeduplication(cacheKey, async () => {
+    // API 072 documents no query parameters; filter client-side instead of
+    // sending an undocumented hotel_id.
+    const data = await fetchCatalogWithDeduplication('rooms', async () => {
       const baseUrl = getApiBaseUrl();
-      let url = `${baseUrl}/api/v1/admin/rooms`;
-      if (params?.hotel_id) {
-        url += `?hotel_id=${encodeURIComponent(String(params.hotel_id))}`;
-      }
-      const res = await fetchWithAuth(url, {
+      const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/rooms`, {
         method: 'GET',
       });
       return await handleResponse<{ items: AdminRoomItem[] }>(res, 'فشل جلب الغرف.');
     }, 10000, force);
+    if (params?.hotel_id) {
+      return {
+        items: (data.items || []).filter(
+          (room) => Number(room.hotel_id) === Number(params.hotel_id),
+        ),
+      };
+    }
+    return data;
   },
 
   /**
@@ -267,26 +325,19 @@ export const catalogAdminApi = {
     occupancy?: number;
     units_total?: number;
     amenities?: Record<string, unknown>;
-    gallery?: Record<string, unknown>;
+    gallery?: string[];
     cancellation_policy?: string;
     active?: boolean;
   }): Promise<AdminRoomItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
-    const body: Record<string, unknown> = {
-      hotel_id: payload.hotel_id,
-      name: payload.name,
-      units_total: payload.units_total || 10,
-      occupancy: payload.occupancy || 2,
-      active: payload.active !== undefined ? payload.active : true,
-    };
-    if (payload.code) body.code = payload.code;
-    if (payload.description) body.description = payload.description;
-    if (payload.view_type) body.view_type = payload.view_type;
-    if (payload.beds) body.beds = payload.beds;
-    if (payload.amenities) body.amenities = payload.amenities;
-    if (payload.gallery) body.gallery = payload.gallery;
-    if (payload.cancellation_policy) body.cancellation_policy = payload.cancellation_policy;
+    // occupancy/units_total must come from the form; no invented 2/10.
+    const body = pickFields(
+      Object.fromEntries(
+        Object.entries(payload).filter(([, v]) => v !== '' && v !== null),
+      ) as Record<string, unknown>,
+      ROOM_FIELDS,
+    );
 
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/rooms`, {
       method: 'POST',
@@ -305,7 +356,7 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/rooms/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, ROOM_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل بيانات الغرفة على الخادم.');
   },
@@ -314,18 +365,22 @@ export const catalogAdminApi = {
    * API 075 | عرض أسعار وتوافر الغرف | GET /api/v1/admin/room-rates
    */
   async getRoomRates(params?: { room_id?: number }, force = false): Promise<{ items: AdminRoomRateItem[] }> {
-    const cacheKey = `rates_${params?.room_id || 'all'}`;
-    return fetchCatalogWithDeduplication(cacheKey, async () => {
+    // API 075 documents no query parameters; filter client-side.
+    const data = await fetchCatalogWithDeduplication('rates', async () => {
       const baseUrl = getApiBaseUrl();
-      let url = `${baseUrl}/api/v1/admin/room-rates`;
-      if (params?.room_id) {
-        url += `?room_id=${encodeURIComponent(String(params.room_id))}`;
-      }
-      const res = await fetchWithAuth(url, {
+      const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/room-rates`, {
         method: 'GET',
       });
       return await handleResponse<{ items: AdminRoomRateItem[] }>(res, 'فشل جلب أسعار الغرف.');
     }, 10000, force);
+    if (params?.room_id) {
+      return {
+        items: (data.items || []).filter(
+          (rate) => Number(rate.room_id) === Number(params.room_id),
+        ),
+      };
+    }
+    return data;
   },
 
   /**
@@ -346,19 +401,12 @@ export const catalogAdminApi = {
   }): Promise<AdminRoomRateItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
-    const body: Record<string, unknown> = {
-      room_id: payload.room_id,
-      name: payload.name,
-      price_usd: payload.price_usd,
-      active: payload.active !== undefined ? payload.active : true,
-    };
-    if (payload.date_from) body.date_from = payload.date_from;
-    if (payload.date_to) body.date_to = payload.date_to;
-    if (payload.meal_plan) body.meal_plan = payload.meal_plan;
-    if (payload.supplier_cost_usd !== undefined) body.supplier_cost_usd = payload.supplier_cost_usd;
-    if (payload.refundability) body.refundability = payload.refundability;
-    if (payload.cancellation_policy) body.cancellation_policy = payload.cancellation_policy;
-    if (payload.min_stay_nights !== undefined) body.min_stay_nights = payload.min_stay_nights;
+    const body = pickFields(
+      Object.fromEntries(
+        Object.entries(payload).filter(([, v]) => v !== '' && v !== null),
+      ) as Record<string, unknown>,
+      ROOM_RATE_FIELDS,
+    );
 
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/room-rates`, {
       method: 'POST',
@@ -366,7 +414,7 @@ export const catalogAdminApi = {
     });
     const data = await handleResponse<{ id: number } | number>(res, 'فشل إنشاء سعر الغرفة على الخادم.');
     const id = typeof data === 'object' && data !== null && 'id' in data ? data.id : (data as number);
-    return { ...payload, id, active: body.active as boolean };
+    return { ...payload, id };
   },
 
   /**
@@ -377,7 +425,7 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/room-rates/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, ROOM_RATE_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل سعر الغرفة على الخادم.');
   },
@@ -422,15 +470,11 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/services`, {
       method: 'POST',
-      body: JSON.stringify({
-        active: true,
-        published: true,
-        ...payload,
-      }),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, SERVICE_FIELDS)),
     });
     const data = await handleResponse<{ id: number } | number>(res, 'فشل إنشاء الخدمة على الخادم.');
     const id = typeof data === 'object' && data !== null && 'id' in data ? data.id : (data as number);
-    return { active: true, published: true, ...payload, id };
+    return { ...payload, id };
   },
 
   /**
@@ -441,7 +485,7 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/services/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, SERVICE_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل بيانات الخدمة على الخادم.');
   },
@@ -460,6 +504,32 @@ export const catalogAdminApi = {
       body: form,
     });
     return await handleResponse<unknown>(res, 'فشل رفع صورة الخدمة على الخادم.');
+  },
+
+  /** API 161 | POST /api/v1/admin/hotels/{record_id}/media (multipart) */
+  async uploadHotelMedia(recordId: number, file: File | Blob, name?: string): Promise<unknown> {
+    invalidateCatalogCache();
+    const form = new FormData();
+    form.append('file', file);
+    if (name) form.append('name', name.slice(0, 120));
+    const res = await fetchWithAuth(
+      `${getApiBaseUrl()}/api/v1/admin/hotels/${encodeURIComponent(recordId)}/media`,
+      { method: 'POST', body: form },
+    );
+    return await handleResponse<unknown>(res, 'فشل رفع صورة الفندق على الخادم.');
+  },
+
+  /** API 162 | POST /api/v1/admin/rooms/{record_id}/media (multipart) */
+  async uploadRoomMedia(recordId: number, file: File | Blob, name?: string): Promise<unknown> {
+    invalidateCatalogCache();
+    const form = new FormData();
+    form.append('file', file);
+    if (name) form.append('name', name.slice(0, 120));
+    const res = await fetchWithAuth(
+      `${getApiBaseUrl()}/api/v1/admin/rooms/${encodeURIComponent(recordId)}/media`,
+      { method: 'POST', body: form },
+    );
+    return await handleResponse<unknown>(res, 'فشل رفع صورة الغرفة على الخادم.');
   },
 
   /**
@@ -501,14 +571,11 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/car-city-rates`, {
       method: 'POST',
-      body: JSON.stringify({
-        active: true,
-        ...payload,
-      }),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, CAR_CITY_RATE_FIELDS)),
     });
     const data = await handleResponse<{ id: number } | number>(res, 'فشل إضافة سعر المدينة للسيارة.');
     const id = typeof data === 'object' && data !== null && 'id' in data ? data.id : (data as number);
-    return { active: true, ...payload, id };
+    return { ...payload, id };
   },
 
   /**
@@ -522,7 +589,7 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/car-city-rates/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, CAR_CITY_RATE_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل سعر المدينة للسيارة.');
   },
@@ -551,6 +618,8 @@ export const catalogAdminApi = {
     capacity?: number;
     nights?: number;
     hotel_id?: number;
+    supplier_id?: number;
+    options?: Record<string, unknown>;
     position?: number;
     active?: boolean;
   }): Promise<AdminServiceOptionItem> {
@@ -558,14 +627,11 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/service-options`, {
       method: 'POST',
-      body: JSON.stringify({
-        active: true,
-        ...payload,
-      }),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, SERVICE_OPTION_FIELDS)),
     });
     const data = await handleResponse<{ id: number } | number>(res, 'فشل إنشاء خيار الخدمة على الخادم.');
     const id = typeof data === 'object' && data !== null && 'id' in data ? data.id : (data as number);
-    return { active: true, ...payload, id };
+    return { ...payload, id };
   },
 
   /**
@@ -576,21 +642,9 @@ export const catalogAdminApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/service-options/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(pickFields(payload as Record<string, unknown>, SERVICE_OPTION_FIELDS)),
     });
     return await handleResponse<{ id: number }>(res, 'فشل تعديل خيار الخدمة على الخادم.');
   },
 
-  /**
-   * API 092 | عرض حسابات النظام والعملاء
-   */
-  async getUsers(force = false): Promise<{ items: AdminUserItem[] }> {
-    return fetchCatalogWithDeduplication('users', async () => {
-      const baseUrl = getApiBaseUrl();
-      const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/users`, {
-        method: 'GET',
-      });
-      return await handleResponse<{ items: AdminUserItem[] }>(res, 'فشل جلب قائمة العملاء والمستخدمين.');
-    }, 10000, force);
-  },
 };

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { contentModel as M } from '../../services/models';
 import { catalogStorage } from '../../services/storage/catalogStorage';
 import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
 import { isAuthenticated } from '../../services/api/authApi';
 import { appContentApi } from '../../services/api/appContentApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 
 const HERO = '/assets/content/tehran-airplane-window-v2.png';
 const targets = {
@@ -52,6 +53,7 @@ export default function ContentEditorDrawer({
   onSave,
   onDiscard,
 }) {
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
   const [formData, setFormData] = useState({});
   const [imageLibraryChoice, setImageLibraryChoice] = useState('custom');
@@ -81,6 +83,19 @@ export default function ContentEditorDrawer({
     if (isOpen) {
       const working = record?.draft || record?.published || {};
       const payload = M.normalizePayload(type, JSON.parse(JSON.stringify(working)));
+      // The selects below display a default when the field is empty; write that
+      // same default into state so what the editor sees is what gets sent,
+      // instead of submitting an empty string outside the CMS enums.
+      if (type === 'faqs' && !payload.category) payload.category = 'general';
+      if (type === 'notifications') {
+        if (!payload.category) payload.category = 'info';
+        if (!payload.audience) payload.audience = 'all';
+        if (!payload.target) payload.target = 'none';
+      }
+      if (type === 'banners') {
+        if (!payload.target) payload.target = 'packages';
+        if (payload.target === 'package' && !payload.nights) payload.nights = '5';
+      }
       setFormData(payload);
       setError('');
       setShowDraftPreview(false);
@@ -105,7 +120,7 @@ export default function ContentEditorDrawer({
     try {
       await onSave(formData, publish);
     } catch (err) {
-      setError(getApiErrorMessage(err, undefined, 'تعذر حفظ المحتوى.'));
+      setError(errorText(err, lang, 'تعذر حفظ المحتوى.'));
     }
   };
 
@@ -117,7 +132,17 @@ export default function ContentEditorDrawer({
     try {
       const uploaded = await appContentApi.uploadMedia(file, file.name);
       if (uploaded?.id) {
-        await appContentApi.publishMedia(uploaded.id, true).catch(() => {});
+        try {
+          await appContentApi.publishMedia(uploaded.id, true);
+        } catch (publishErr) {
+          setError(
+            errorText(
+              publishErr,
+              lang,
+              'رُفعت الصورة لكن تعذر نشرها؛ قد لا تظهر للمسافرين حتى تُنشر من مكتبة الوسائط.',
+            ),
+          );
+        }
       }
       const mediaUrl = uploaded?.url || (uploaded?.id ? `/api/v1/media/${uploaded.id}` : '');
       if (mediaUrl) {
@@ -126,7 +151,7 @@ export default function ContentEditorDrawer({
         setRemoteMedia((prev) => [uploaded, ...prev]);
       }
     } catch (err) {
-      setError(getApiErrorMessage(err, undefined, 'تعذر رفع الصورة إلى الخادم.'));
+      setError(errorText(err, lang, 'تعذر رفع الصورة إلى الخادم.'));
     } finally {
       setUploadingImage(false);
       e.target.value = '';
@@ -145,7 +170,9 @@ export default function ContentEditorDrawer({
                 ? 'وجهة مميزة'
                 : type === 'notifications'
                   ? 'إشعار'
-                  : 'سؤال شائع'
+                  : type === 'page'
+                    ? 'صفحة'
+                    : 'سؤال شائع'
           }`;
 
   return (
@@ -283,6 +310,46 @@ export default function ContentEditorDrawer({
                   maxLength={120}
                   value={formData.hours || ''}
                   onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+
+          {type === 'page' && (
+            <>
+              <label className="cms-field cms-wide" htmlFor="cms-field-slug">
+                <span>رابط الصفحة (slug)<span className="required-mark">*</span></span>
+                <input
+                  id="cms-field-slug"
+                  dir="ltr"
+                  value={formData.slug || ''}
+                  onChange={(ev) => setFormData({ ...formData, slug: ev.target.value })}
+                />
+              </label>
+              <label className="cms-field cms-wide" htmlFor="cms-field-page-title">
+                <span>عنوان الصفحة<span className="required-mark">*</span></span>
+                <input
+                  id="cms-field-page-title"
+                  value={formData.title || ''}
+                  onChange={(ev) => setFormData({ ...formData, title: ev.target.value })}
+                />
+              </label>
+              <label className="cms-field cms-wide" htmlFor="cms-field-excerpt">
+                <span>نبذة مختصرة</span>
+                <textarea
+                  id="cms-field-excerpt"
+                  rows={2}
+                  value={formData.excerpt || ''}
+                  onChange={(ev) => setFormData({ ...formData, excerpt: ev.target.value })}
+                />
+              </label>
+              <label className="cms-field cms-wide" htmlFor="cms-field-body-html">
+                <span>محتوى الصفحة</span>
+                <textarea
+                  id="cms-field-body-html"
+                  rows={8}
+                  value={formData.body_html || ''}
+                  onChange={(ev) => setFormData({ ...formData, body_html: ev.target.value })}
                 />
               </label>
             </>

@@ -1,6 +1,6 @@
 import { currentAccount, subscribeAccounts, logout, login } from '../accounts/repository';
-// Centralized role & permission model (mock / frontend-only authorization).
-// NOT production security: there is no backend. Real enforcement must move server-side.
+// Centralized role & permission model (frontend-only authorization hints).
+// NOT production security: real enforcement is server-side.
 
 export const ROLES = { admin: 'admin', booking_employee: 'booking_employee' };
 
@@ -8,6 +8,8 @@ export const ALL_PAGES = [
   'overview', 'bookings', 'audience', 'supplier-credit', 'reports',
   'hotels', 'packages', 'cars', 'tours', 'providers', 'provider-ops',
   'pricing', 'content', 'staff', 'inbox',
+  'airports', 'promotions', 'coupons', 'payment-instructions',
+  'room-seasons', 'room-availability', 'app-versions',
 ];
 
 export const PAGE_ACCESS = {
@@ -41,7 +43,7 @@ export const ACTIONS = {
   'supplier.topup': ['admin'],
   'supplier.return': ['admin'],
   'supplier.settle': ['admin'],
-  'supplier.demo': ['admin'],
+  'supplier.manage': ['admin'],
   'overview.management_kpis': ['admin'],
   'staff.manage': ['admin'],
   'catalog.manage': ['admin'],

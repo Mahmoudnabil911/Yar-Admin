@@ -50,9 +50,8 @@ describe("service-layer enforcement", () => {
   it("blocks manual supplier top-up, credit return and refund for employees", async () => {
     // @ts-expect-error -- plain JS module
     const { operationsStorage } = await import("@/yar/services/storage/operationsStorage.js");
-    const { hashPassword, ACCOUNT_KEY } = await import('@/yar/accounts/repository.js');
-    localStorage.setItem(ACCOUNT_KEY, JSON.stringify({version:2, users:[{...employee,role:'booking_employee',phoneE164:'+9647701234567',sessionVersion:0,credential:await hashPassword('ValidPassword12')}],requests:[],notifications:[],audit:[],throttle:{}}));
-    await auth.signIn('07701234567', 'ValidPassword12');
+    const { syncUserSession } = await import('@/yar/accounts/repository.js');
+    syncUserSession({ id: 2, name: employee.name, phone: '+9647701234567', role: 'booking_employee' });
     expect(() => operationsStorage.depositSupplierCredit({ providerId: "x", currency: "USD", amount: 10, reference: "R" })).toThrow(/مدير النظام/);
     expect(() => operationsStorage.restoreSupplierCredit("b1", {})).toThrow(/مدير النظام/);
     expect(() => operationsStorage.recordRefund("b1", {})).toThrow(/مدير النظام/);
@@ -61,9 +60,8 @@ describe("service-layer enforcement", () => {
   it("refuses to disable the last active admin", async () => {
     // @ts-expect-error -- plain JS module
     const { staffStorage } = await import("@/yar/services/storage/staffStorage.js");
-    const { hashPassword, ACCOUNT_KEY } = await import('@/yar/accounts/repository.js');
-    localStorage.setItem(ACCOUNT_KEY, JSON.stringify({version:2, users:[{...admin,phoneE164:'+9647831400500',sessionVersion:0,credential:await hashPassword('ValidPassword12')}],requests:[],notifications:[],audit:[],throttle:{}}));
-    await auth.signIn('07831400500', 'ValidPassword12');
+    const { syncUserSession } = await import('@/yar/accounts/repository.js');
+    syncUserSession({ id: 1, name: admin.name, phone: '+9647831400500', role: 'admin' });
     staffStorage.staff = [{ ...admin, permissions: ["bookings", "staff"] }, employee];
     expect(() => staffStorage.setStatus("staff-ahmed", "inactive")).toThrow(/آخر مدير/);
     expect(() => staffStorage.upsert({ ...admin, role: "bookings" })).toThrow(/آخر مدير/);

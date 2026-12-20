@@ -1,33 +1,22 @@
-import { LEGACY_REVIEW_ROLES } from '../../auth/access';
-import React, { useState, useEffect, useMemo } from 'react';
-import { staffStorage } from '../../services/storage/staffStorage';
-import { operationsStorage } from '../../services/storage/operationsStorage';
-import { staffModel as M } from '../../services/models';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import Drawer from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
+import { usersAdminApi } from '../../services/api/usersAdminApi';
 import StaffModal from './StaffModal';
 
-const actions = {
-  create: 'إضافة موظف',
-  edit: 'تعديل البيانات والصلاحيات',
-  activate: 'إعادة التفعيل',
-  deactivate: 'إيقاف الموظف',
+const roleLabels = {
+  admin: 'مدير النظام',
+  booking_employee: 'موظف حجوزات',
 };
-
-const bookingStatuses = {
-  awaiting: 'بانتظار التأكيد',
-  processing: 'قيد المعالجة',
-  issued: 'مؤكد',
-  cancelled: 'ملغي',
-};
-
-const services = { flight: 'طيران', hotel: 'فندق', package: 'باقة', transfer: 'نقل', tour: 'جولة' };
 
 const normalized = value =>
   String(value ?? '').trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي');
 
 function time(value) {
+  if (!value) return '—';
   try {
     return new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Baghdad',
@@ -42,93 +31,109 @@ function time(value) {
   }
 }
 
-export default function StaffPage({ onOpenBooking }) {
+const contactText = (value) => (typeof value === 'string' && value ? value : '—');
+
+/**
+ * Staff accounts from the server: API 092 (list), API 093 (create),
+ * API 094 (update name/status), API 207 (account audit). Assigned
+ * bookings have no documented per-employee endpoint, so they stay
+ * unavailable.
+ */
+export default function StaffPage() {
   const { showToast } = useToast();
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    return staffStorage.subscribe(() => setTick(t => t + 1));
-  }, []);
-
+  const { lang } = usePrefs();
+  const [staffList, setStaffList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState('all');
   const [status, setStatus] = useState('all');
-
-  // Drawers state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
-
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailStaff, setDetailStaff] = useState(null);
+  const [audit, setAudit] = useState(null);
+  const [auditError, setAuditError] = useState('');
 
-  const staffList = staffStorage.getStaff();
-  const logs = staffStorage.getLogs();
-  const bookings = operationsStorage.getBookings();
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await usersAdminApi.listUsers();
+      const items = Array.isArray(res?.items) ? res.items : [];
+      setStaffList(items.filter((person) => ['admin', 'booking_employee'].includes(person.role)));
+    } catch (err) {
+      setStaffList([]);
+      setLoadError(errorText(err, lang, 'تعذر جلب قائمة الموظفين من الخادم.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [lang]);
 
-  const getAssignedBookings = person => {
-    return bookings.filter(
-      row =>
-        row.assignedId === person.id ||
-        row.assigneeId === person.id ||
-        (!row.assignedId && !row.assigneeId && normalized(row.assigned) === normalized(person.name))
-    );
-  };
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!detailOpen || !detailStaff) return undefined;
+    let cancelled = false;
+    setAudit(null);
+    setAuditError('');
+    usersAdminApi.getAccountAudit(detailStaff.id)
+      .then((res) => { if (!cancelled) setAudit(res); })
+      .catch((err) => {
+        if (!cancelled) setAuditError(errorText(err, lang, 'تعذر جلب سجل تدقيق الحساب من الخادم.'));
+      });
+    return () => { cancelled = true; };
+  }, [detailOpen, detailStaff, lang]);
 
   const filteredStaff = useMemo(() => {
     const q = normalized(query);
     return staffList.filter(person => {
       const matchesRole = role === 'all' || person.role === role;
-      const matchesStatus = status === 'all' || person.status === status;
-      const matchesQuery =
-        !q || normalized(`${person.name} ${M.roles[person.role]} ${person.id}`).includes(q);
+      const matchesStatus = status === 'all'
+        || (status === 'active' ? person.active !== false : person.active === false);
+      const matchesQuery = !q || normalized(
+        `${person.name || ''} ${roleLabels[person.role] || person.role || ''} ${person.id} ${contactText(person.phone)} ${contactText(person.email)}`
+      ).includes(q);
       return matchesRole && matchesStatus && matchesQuery;
     });
-  }, [staffList, role, status, query, tick]);
+  }, [staffList, role, status, query]);
 
-  const handleOpenAdd = () => {
+  const handleSaveStaff = async (staffData) => {
+    if (staffData.id) {
+      await usersAdminApi.updateUser(staffData.id, {
+        name: staffData.name,
+        active: staffData.active,
+      });
+      showToast({ ar: 'حُفظ الموظف على الخادم.', en: 'Employee saved on the server.' });
+    } else {
+      const created = await usersAdminApi.createUser({
+        role: staffData.role,
+        name: staffData.name,
+        phone: staffData.phone,
+        email: staffData.email || undefined,
+        password: staffData.password,
+      });
+      showToast(created?.verification_required
+        ? { ar: 'أُنشئ حساب الموظف على الخادم وبانتظار التحقق عبر OTP.', en: 'Employee account created on the server and awaiting OTP verification.' }
+        : { ar: 'أُنشئ حساب الموظف على الخادم.', en: 'Employee account created on the server.' });
+    }
+    setModalOpen(false);
     setEditingStaff(null);
-    setModalOpen(true);
+    await load();
   };
 
-  const handleOpenEdit = person => {
-    if (person.id === M.ownerId) {
-      showToast('حساب المالك محمي؛ يمكن مراجعة تفاصيله.', 'warning');
-      return;
-    }
-    setEditingStaff(person);
-    setModalOpen(true);
-  };
-
-  const handleOpenDetail = person => {
-    setDetailStaff(person);
-    setDetailOpen(true);
-  };
-
-  const handleSaveStaff = staffData => {
+  const handleToggleStatus = async (person) => {
+    const nextActive = person.active === false;
     try {
-      staffStorage.upsert(staffData);
-      setModalOpen(false);
-      showToast('حُفظ الموظف وصلاحياته في المعاينة المحلية.');
+      await usersAdminApi.updateUser(person.id, { active: nextActive });
+      showToast(nextActive
+        ? { ar: 'أُعيد تفعيل الموظف على الخادم.', en: 'Employee reactivated on the server.' }
+        : { ar: 'أُوقف الموظف على الخادم.', en: 'Employee deactivated on the server.' });
+      await load();
     } catch (err) {
-      throw err;
-    }
-  };
-
-  const handleToggleStatus = person => {
-    if (person.id === M.ownerId) {
-      showToast('لا يمكن إيقاف المالك.', 'warning');
-      return;
-    }
-    const nextStatus = person.status === 'active' ? 'inactive' : 'active';
-    try {
-      staffStorage.setStatus(person.id, nextStatus);
-      showToast(
-        nextStatus === 'active'
-          ? 'أُعيد تفعيل الموظف محليًا.'
-          : 'أُوقف الموظف محليًا. راجع طلباته المسندة لإعادة توزيعها.'
-      );
-    } catch (err) {
-      showToast(err.message, 'error');
+      showToast(errorText(err, lang, 'تعذر تحديث حالة الموظف على الخادم.'), 'error');
     }
   };
 
@@ -137,46 +142,37 @@ export default function StaffPage({ onOpenBooking }) {
       <div className="page-heading stf-heading">
         <div>
           <div className="eyebrow">تنظيم الفريق</div>
-          <h1 id="staff-title" tabIndex="-1">
-            الموظفون والصلاحيات
-          </h1>
-          <p>نظّم الأدوار والصلاحيات وراجع الطلبات المسندة وسجل تغييرات الفريق.</p>
+          <h1 id="staff-title" tabIndex="-1">الموظفون والصلاحيات</h1>
+          <p>حسابات مديري النظام وموظفي الحجوزات من الخادم.</p>
         </div>
-        <button type="button" className="button primary" onClick={handleOpenAdd}>
+        <button
+          type="button"
+          className="button primary"
+          onClick={() => { setEditingStaff(null); setModalOpen(true); }}
+        >
           <Icon name="plus" />
           إضافة موظف
         </button>
       </div>
 
-      <p className="stf-local">
+      <p className="stf-local" role="status">
         <span />
-        محاكاة محلية · لا يوجد تسجيل دخول فعلي للموظفين
+        بيانات حية من الخادم (API 092–094 و207). الطلبات المسندة لكل موظف غير متاحة حاليًا من الخادم.
       </p>
 
-      {staffStorage.notice && (
-        <div className="stf-notice" role="status">
-          {staffStorage.notice}
+      {loadError && (
+        <div className="stf-notice" role="alert">
+          {loadError}
+          {' '}
+          <button type="button" className="quiet-button" onClick={load}>إعادة المحاولة</button>
         </div>
       )}
 
-      {/* Stats */}
       <div className="stf-stats">
-        <div>
-          <span>الفريق</span>
-          <strong>{staffList.length}</strong>
-        </div>
-        <div>
-          <span>موظفون نشطون</span>
-          <strong>{staffList.filter(p => p.status === 'active').length}</strong>
-        </div>
-        <div>
-          <span>مديرو نظام نشطون</span>
-          <strong>{staffList.filter(p => p.role === 'admin' && p.status === 'active').length}</strong>
-        </div>
-        <div>
-          <span>إجراءات محلية مسجلة</span>
-          <strong>{logs.length}</strong>
-        </div>
+        <div><span>الفريق</span><strong>{staffList.length}</strong></div>
+        <div><span>موظفون نشطون</span><strong>{staffList.filter(p => p.active !== false).length}</strong></div>
+        <div><span>مديرو نظام نشطون</span><strong>{staffList.filter(p => p.role === 'admin' && p.active !== false).length}</strong></div>
+        <div><span>موظفو حجوزات نشطون</span><strong>{staffList.filter(p => p.role === 'booking_employee' && p.active !== false).length}</strong></div>
       </div>
 
       <section className="panel stf-panel">
@@ -191,19 +187,15 @@ export default function StaffPage({ onOpenBooking }) {
               onChange={e => setQuery(e.target.value)}
             />
           </label>
-
           <label className="stf-filter">
             الدور
             <select value={role} onChange={e => setRole(e.target.value)}>
               <option value="all">كل الأدوار</option>
-              {Object.entries(M.roles).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
+              {Object.entries(roleLabels).map(([k, label]) => (
+                <option key={k} value={k}>{label}</option>
               ))}
             </select>
           </label>
-
           <label className="stf-filter">
             الحالة
             <select value={status} onChange={e => setStatus(e.target.value)}>
@@ -215,84 +207,65 @@ export default function StaffPage({ onOpenBooking }) {
         </div>
 
         <div className="stf-table-wrap">
-          {filteredStaff.length ? (
+          {loading ? (
+            <div className="stf-empty" role="status"><strong>جاري تحميل الموظفين من الخادم...</strong></div>
+          ) : filteredStaff.length ? (
             <table className="stf-table">
               <thead>
                 <tr>
                   <th>الموظف</th>
                   <th>الدور</th>
                   <th>الحالة</th>
-                  <th>الصلاحيات</th>
-                  <th>الطلبات المسندة</th>
+                  <th>بيانات الاتصال</th>
+                  <th>آخر دخول</th>
                   <th>الإجراءات</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredStaff.map(person => {
-                  const assigned = getAssignedBookings(person);
-                  const followUpCount = assigned.filter(r => ['awaiting', 'processing'].includes(r.status)).length;
-                  const isOwner = person.id === M.ownerId;
-
-                  return (
-                    <tr key={person.id}>
-                      <td>
-                        <div className="stf-person">
-                          <span>{person.name.charAt(0)}</span>
-                          <div>
-                            <strong>{person.name}</strong>
-                            <small>
-                              {person.id}
-                              {isOwner ? ' · حساب محمي' : ''}
-                            </small>
-                          </div>
+                {filteredStaff.map(person => (
+                  <tr key={person.id}>
+                    <td>
+                      <div className="stf-person">
+                        <span>{(person.name || '—').charAt(0)}</span>
+                        <div>
+                          <strong>{person.name || '—'}</strong>
+                          <small><bdi>#{person.id}</bdi></small>
                         </div>
-                      </td>
-                      <td>{M.roles[person.role]}{LEGACY_REVIEW_ROLES.includes(person.role) && <span className="stf-status inactive" style={{ marginInlineStart: 6 }}>يحتاج مراجعة</span>}</td>
-                      <td>
-                        <span className={`stf-status ${person.status}`}>
-                          {person.status === 'active' ? 'نشط' : 'موقوف'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="stf-permission-count">{person.permissions.length} صلاحيات</span>
-                      </td>
-                      <td>
-                        <strong>{assigned.length}</strong>
-                        <small className="stf-sub">{followUpCount} للمتابعة</small>
-                      </td>
-                      <td>
-                        <div className="stf-actions">
-                          <button type="button" onClick={() => handleOpenDetail(person)}>
-                            التفاصيل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(person)}
-                            disabled={isOwner}
-                            title={isOwner ? 'حساب المالك محمي' : ''}
-                          >
-                            تعديل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(person)}
-                            disabled={isOwner}
-                            title={isOwner ? 'لا يمكن إيقاف المالك' : ''}
-                          >
-                            {person.status === 'active' ? 'إيقاف' : 'تفعيل'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      </div>
+                    </td>
+                    <td>{roleLabels[person.role] || person.role || '—'}</td>
+                    <td>
+                      <span className={`stf-status ${person.active === false ? 'inactive' : 'active'}`}>
+                        {person.active === false ? 'موقوف' : 'نشط'}
+                      </span>
+                    </td>
+                    <td>
+                      <small className="stf-sub"><bdi>{contactText(person.phone)}</bdi></small>
+                      <small className="stf-sub"><bdi>{contactText(person.email)}</bdi></small>
+                    </td>
+                    <td><bdi>{time(person.last_login)}</bdi></td>
+                    <td>
+                      <div className="stf-actions">
+                        <button type="button" onClick={() => { setDetailStaff(person); setDetailOpen(true); }}>
+                          التفاصيل
+                        </button>
+                        <button type="button" onClick={() => { setEditingStaff(person); setModalOpen(true); }}>
+                          تعديل
+                        </button>
+                        <button type="button" onClick={() => handleToggleStatus(person)}>
+                          {person.active === false ? 'تفعيل' : 'إيقاف'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           ) : (
             <div className="stf-empty">
               <Icon name="users" />
-              <strong>لا يوجد موظفون مطابقون</strong>
-              <p>غيّر البحث أو مرشحات الدور والحالة.</p>
+              <strong>{loadError ? 'غير متاح حاليًا' : 'لا يوجد موظفون مطابقون'}</strong>
+              <p>{loadError ? 'تعذر جلب الموظفين من الخادم.' : 'غيّر البحث أو مرشحات الدور والحالة.'}</p>
             </div>
           )}
         </div>
@@ -302,112 +275,68 @@ export default function StaffPage({ onOpenBooking }) {
         </footer>
       </section>
 
-      <p className="stf-note">
-        الإسناد الحالي يُقرأ من سجل الحجوزات الموحد. إيقاف الموظف يحفظ طلباته للمراجعة ولا يعيد توزيعها تلقائيًا.
-      </p>
-
-      {/* Add / Edit Modal */}
       <StaffModal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => { setModalOpen(false); setEditingStaff(null); }}
         staffMember={editingStaff}
         onSave={handleSaveStaff}
       />
 
-      {/* Detail Drawer */}
       <Drawer
         isOpen={detailOpen}
         onClose={() => setDetailOpen(false)}
         title={detailStaff?.name || 'تفاصيل الموظف'}
-        badgeText="الموظفون والصلاحيات"
+        badgeText="الموظفون والصلاحيات · الخادم"
       >
         {detailStaff && (
           <div className="stf-detail">
             <div className="stf-profile">
-              <span>{detailStaff.name.charAt(0)}</span>
+              <span>{(detailStaff.name || '—').charAt(0)}</span>
               <div>
-                <h3>{detailStaff.name}</h3>
+                <h3>{detailStaff.name || '—'}</h3>
                 <p>
-                  {M.roles[detailStaff.role]} · {detailStaff.status === 'active' ? 'نشط' : 'موقوف'}
+                  {roleLabels[detailStaff.role] || detailStaff.role || '—'} · {detailStaff.active === false ? 'موقوف' : 'نشط'}
                 </p>
               </div>
             </div>
-
             <section className="stf-section">
-              <h3>صلاحيات المعاينة</h3>
-              <div className="stf-pills">
-                {detailStaff.permissions.map(k => (
-                  <span key={k}>{M.permissions[k]}</span>
-                ))}
-              </div>
+              <h3>بيانات الحساب من الخادم</h3>
+              <p className="stf-note">الهاتف: <bdi>{contactText(detailStaff.phone)}</bdi></p>
+              <p className="stf-note">البريد الإلكتروني: <bdi>{contactText(detailStaff.email)}</bdi></p>
+              <p className="stf-note">التحقق: {detailStaff.verified ? 'موثّق' : 'غير موثّق'}</p>
+              <p className="stf-note">آخر دخول: <bdi>{time(detailStaff.last_login)}</bdi> · توقيت بغداد</p>
+              <p className="stf-note">تاريخ الإنشاء: <bdi>{time(detailStaff.created_at)}</bdi> · توقيت بغداد</p>
             </section>
-
-            {(() => {
-              const assigned = getAssignedBookings(detailStaff);
-              const personLogs = logs.filter(l => l.staffId === detailStaff.id).slice().reverse();
-
-              return (
-                <>
-                  <section className="stf-section">
-                    <h3>الطلبات المسندة · {assigned.length}</h3>
-                    {assigned.length ? (
-                      <div className="stf-detail-table">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>الطلب</th>
-                              <th>الخدمة</th>
-                              <th>الحالة</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {assigned.map(row => (
-                              <tr key={row.id}>
-                                <td>
-                                  <bdi>{row.id}</bdi>
-                                  <small className="stf-sub">{row.route || row.serviceInfo || ''}</small>
-                                </td>
-                                <td>{services[row.service] || row.service}</td>
-                                <td>{bookingStatuses[row.status] || row.status || '—'}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <p className="stf-note">لا توجد طلبات مسندة إلى هذا الموظف.</p>
-                    )}
-                  </section>
-
-                  <section className="stf-section">
-                    <h3>سجل الإجراءات المحلية</h3>
-                    {personLogs.length ? (
-                      <ol className="stf-timeline">
-                        {personLogs.map((log, idx) => (
-                          <li key={idx}>
-                            <strong>{actions[log.action] || log.action}</strong>
-                            <p>{log.detail}</p>
-                            <small>
-                              <bdi>{time(log.at)}</bdi> · توقيت بغداد
-                            </small>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p className="stf-note">لا توجد تعديلات محلية مسجلة لهذا الموظف بعد.</p>
-                    )}
-                  </section>
-                </>
-              );
-            })()}
-
-            <p className="stf-note">
-              الأدوار والصلاحيات محفوظة في هذا المتصفح للمعاينة؛ لا تنفّذ تسجيل دخول أو صلاحيات خادم.
-            </p>
+            <section className="stf-section">
+              <h3>الطلبات المسندة</h3>
+              <p className="stf-note">غير متاح حاليًا من الخادم.</p>
+            </section>
+            <section className="stf-section">
+              <h3>سجل تدقيق الحساب</h3>
+              {auditError ? (
+                <p className="stf-note" role="status">غير متاح حاليًا من الخادم.</p>
+              ) : !audit ? (
+                <p className="stf-note" role="status">جاري تحميل سجل التدقيق من الخادم...</p>
+              ) : audit.items?.length ? (
+                <ol className="stf-timeline">
+                  {audit.items.map((item, idx) => (
+                    <li key={item.id ?? idx}>
+                      <strong>{item.action || item.event || 'إجراء'}</strong>
+                      {item.description && <p>{item.description}</p>}
+                      <small>
+                        {item.actor ? `${item.actor} · ` : ''}
+                        <bdi>{time(item.created_at || item.at)}</bdi> · توقيت بغداد
+                      </small>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="stf-note">لا توجد سجلات تدقيق لهذا الحساب من الخادم.</p>
+              )}
+            </section>
           </div>
         )}
       </Drawer>
     </div>
   );
 }
-

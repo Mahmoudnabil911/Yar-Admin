@@ -5,12 +5,16 @@
  * - POST  /api/v1/inbox                           (API 121 | Submit customer inquiry)
  * - POST  /api/v1/inbox/:inquiry_id/reply         (API 122 | Reply to inquiry / internal note)
  * - PATCH /api/v1/inbox/:inquiry_id/status        (API 123 | Update inquiry status)
+ * - GET   /api/v1/inbox/:inquiry_id               (API 202 | Inquiry details: read/assigned/followup)
+ * - PATCH /api/v1/inbox/:inquiry_id/management    (API 203 | Assign / mark read / follow-up)
+ * - GET   /api/v1/staff/options                   (API 090 | Assignable employees)
  * - GET   /api/v1/notifications                  (API 124 | List persistent notifications)
  * - POST  /api/v1/notifications/:id/read          (API 125 | Mark notification as read)
+ * - POST  /api/v1/notifications/read-all          (API 204 | Mark all own notifications read)
  * - POST  /api/v1/public/contact                  (API 126 | Send public contact message)
  */
 
-import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, parseApiResponse, withAcceptLanguage } from './authApi';
 
 export interface InquiryReply {
   id?: number | string;
@@ -51,6 +55,12 @@ export interface InquiryItem {
   updatedAt?: string;
   assigned_to?: number | string | null;
   assignedTo?: string | null;
+  read?: boolean;
+  is_read?: boolean;
+  followup_at?: string | null;
+  full_name?: string;
+  contact_email?: string | null;
+  messages?: InquiryReply[];
   replies?: InquiryReply[];
   notes?: InquiryReply[];
   read_by?: string[];
@@ -85,6 +95,19 @@ export interface ReplyInquiryResponse {
 
 export interface UpdateInquiryStatusPayload {
   status: 'new' | 'in_progress' | 'waiting_for_customer' | 'resolved' | 'closed';
+}
+
+export interface InquiryManagementPayload {
+  assigned_to?: number | null;
+  read?: boolean;
+  followup_at?: string | null;
+}
+
+export interface StaffOption {
+  id: number;
+  name: string;
+  role?: string;
+  [key: string]: unknown;
 }
 
 export interface UpdateInquiryStatusResponse {
@@ -154,9 +177,13 @@ export const inboxApi = {
    */
   async submitInquiry(payload: SubmitInquiryPayload): Promise<SubmitInquiryResponse> {
     const baseUrl = getApiBaseUrl();
+    // API 121 schema: subject/message/category/booking_id only.
+    const body: Record<string, unknown> = { subject: payload.subject, message: payload.message };
+    if (payload.category) body.category = payload.category;
+    if (payload.booking_id != null) body.booking_id = payload.booking_id;
     const res = await fetchWithAuth(`${baseUrl}/api/v1/inbox`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
     return await handleInboxResponse<SubmitInquiryResponse>(res, 'تعذر إرسال تذكرة الدعم إلى الخادم.');
   },
@@ -170,7 +197,7 @@ export const inboxApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/inbox/${encodeURIComponent(inquiryId)}/reply`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ body: payload.body, internal: payload.internal === true }),
     });
     return await handleInboxResponse<ReplyInquiryResponse>(res, 'تعذر إرسال الرد على الرسالة.');
   },
@@ -190,6 +217,68 @@ export const inboxApi = {
       body: JSON.stringify({ status }),
     });
     return await handleInboxResponse<UpdateInquiryStatusResponse>(res, 'تعذر تحديث حالة تذكرة الدعم.');
+  },
+
+  /**
+   * API 202 | Read inquiry details (read / assigned_to / followup_at / messages)
+   * GET /api/v1/inbox/{inquiry_id}
+   */
+  async getInquiry(inquiryId: number | string): Promise<InquiryItem> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/inbox/${encodeURIComponent(inquiryId)}`, {
+      method: 'GET',
+    });
+    return await handleInboxResponse<InquiryItem>(res, 'تعذر جلب تفاصيل رسالة الدعم من الخادم.');
+  },
+
+  /**
+   * API 203 | Assign, mark read or schedule follow-up
+   * PATCH /api/v1/inbox/{inquiry_id}/management
+   * Only the fields present in the payload are changed by the server.
+   */
+  async updateInquiryManagement(
+    inquiryId: number | string,
+    payload: InquiryManagementPayload
+  ): Promise<InquiryItem> {
+    const baseUrl = getApiBaseUrl();
+    // API 203 schema: assigned_to/read/followup_at only.
+    const body: Record<string, unknown> = {};
+    if ('assigned_to' in payload) {
+      body.assigned_to = payload.assigned_to == null ? null : Number(payload.assigned_to);
+    }
+    if ('read' in payload) body.read = payload.read === true;
+    if ('followup_at' in payload) body.followup_at = payload.followup_at || null;
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/inbox/${encodeURIComponent(inquiryId)}/management`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    return await handleInboxResponse<InquiryItem>(res, 'تعذر حفظ الإسناد أو حالة القراءة أو المتابعة على الخادم.');
+  },
+
+  /**
+   * API 090 | List assignable employees
+   * GET /api/v1/staff/options
+   * Item shape is not fully documented in the collection, so read the id/name
+   * defensively and drop entries without a numeric id (assigned_to is integer).
+   */
+  async getStaffOptions(): Promise<{ items: StaffOption[] }> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/staff/options`, {
+      method: 'GET',
+    });
+    const data = await handleInboxResponse<{ items?: Array<Record<string, unknown>> }>(
+      res,
+      'تعذر جلب قائمة الموظفين المتاحين للإسناد من الخادم.',
+    );
+    const items = (Array.isArray(data?.items) ? data.items : [])
+      .map((item) => {
+        const id = Number(item.id ?? item.user_id ?? item.employee_id);
+        if (!Number.isInteger(id) || id <= 0) return null;
+        const name = String(item.name || item.full_name || item.display_name || item.email || `#${id}`);
+        return { ...item, id, name, role: typeof item.role === 'string' ? item.role : undefined } as StaffOption;
+      })
+      .filter((item): item is StaffOption => item !== null);
+    return { items };
   },
 
   /**
@@ -228,10 +317,30 @@ export const inboxApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
       method: 'POST',
+      body: JSON.stringify({}),
     });
     cachedNotifications = null;
     lastNotificationsTime = 0;
     return await handleInboxResponse<{ read: boolean }>(res, 'تعذر تعيين الإشعار كمقروء.');
+  },
+
+  /**
+   * API 204 | Mark all own notifications read | قراءة جميع الإشعارات
+   * POST /api/v1/notifications/read-all
+   */
+  async markAllNotificationsRead(): Promise<{ updated: number }> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetchWithAuth(`${baseUrl}/api/v1/notifications/read-all`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    cachedNotifications = null;
+    lastNotificationsTime = 0;
+    const data = await handleInboxResponse<{ updated?: number }>(
+      res,
+      'تعذر تعيين جميع الإشعارات كمقروءة.',
+    );
+    return { updated: Number(data?.updated || 0) };
   },
 
   /**
@@ -243,10 +352,29 @@ export const inboxApi = {
     const baseUrl = getApiBaseUrl();
     const res = await fetch(`${baseUrl}/api/v1/public/contact`, {
       method: 'POST',
-      headers: {
+      headers: withAcceptLanguage({
         'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+      }),
+      // API 126 schema fields only (additionalProperties: false).
+      body: JSON.stringify(
+        Object.fromEntries(
+          (
+            [
+              'full_name',
+              'name',
+              'phone',
+              'phone_country_code',
+              'category',
+              'subject',
+              'message',
+              'email',
+              'booking_reference',
+            ] as const
+          )
+            .filter((key) => payload[key] !== undefined && payload[key] !== '')
+            .map((key) => [key, payload[key]]),
+        ),
+      ),
     });
     return await handleInboxResponse<PublicContactResponse>(res, 'تعذر إرسال رسالة التواصل.');
   },

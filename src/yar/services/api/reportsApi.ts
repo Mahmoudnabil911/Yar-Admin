@@ -6,16 +6,29 @@
 
 import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
 
+// API 114 documents `data` as a bare object with no named keys, so every
+// field is optional here and the UI renders whatever scalars the server
+// actually returns instead of assuming key names.
 export interface DashboardSummaryData {
-  booking_count: number;
-  pending_count: number;
-  issued_count: number;
-  sales_total_iqd: number;
-  supplier_cost_total_usd: number;
+  booking_count?: number;
+  pending_count?: number;
+  issued_count?: number;
+  sales_total_iqd?: number;
+  supplier_cost_total_usd?: number;
+  [key: string]: unknown;
+}
+
+export interface BookingsReportParams {
+  date_from?: string;
+  date_to?: string;
+  supplier_id?: number;
+  staff_user_id?: number;
+  service_type?: string;
+  state?: string;
 }
 
 export interface BookingsReportData {
-  count: number;
+  count?: number;
   by_state: {
     pending?: number;
     processing?: number;
@@ -33,9 +46,10 @@ export interface BookingsReportData {
     tour?: number;
     [key: string]: number | undefined;
   };
-  sales_iqd: number;
-  supplier_cost_usd: number;
-  collected_iqd: number;
+  sales_iqd?: number;
+  supplier_cost_usd?: number;
+  collected_iqd?: number;
+  [key: string]: unknown;
 }
 
 export interface DashboardSummaryResponse {
@@ -61,9 +75,8 @@ let overviewPromise: Promise<DashboardSummaryData> | null = null;
 let cachedOverview: DashboardSummaryData | null = null;
 let lastOverviewTime = 0;
 
-let bookingsReportPromise: Promise<BookingsReportData> | null = null;
-let cachedBookingsReport: BookingsReportData | null = null;
-let lastBookingsReportTime = 0;
+const bookingsReportCache = new Map<string, { data: BookingsReportData; time: number }>();
+const bookingsReportInFlight = new Map<string, Promise<BookingsReportData>>();
 
 export const reportsApi = {
   /**
@@ -99,28 +112,41 @@ export const reportsApi = {
    * API 113 | Booking aggregates by state/service | تحليلات الحجوزات
    * GET /api/v1/reports/bookings
    */
-  async getBookingsReport(force = false): Promise<BookingsReportData> {
-    if (!force && cachedBookingsReport && (Date.now() - lastBookingsReportTime < 10000)) {
-      return cachedBookingsReport;
+  async getBookingsReport(
+    params: BookingsReportParams = {},
+    force = false,
+  ): Promise<BookingsReportData> {
+    // Only the query parameters documented for API 113 are sent.
+    const query = new URLSearchParams();
+    if (params.date_from) query.set('date_from', params.date_from);
+    if (params.date_to) query.set('date_to', params.date_to);
+    if (params.supplier_id != null) query.set('supplier_id', String(params.supplier_id));
+    if (params.staff_user_id != null) query.set('staff_user_id', String(params.staff_user_id));
+    if (params.service_type) query.set('service_type', params.service_type);
+    if (params.state) query.set('state', params.state);
+    const qs = query.toString();
+    const cacheKey = qs || '__all__';
+
+    if (!force) {
+      const cached = bookingsReportCache.get(cacheKey);
+      if (cached && Date.now() - cached.time < 10000) return cached.data;
+      const inFlight = bookingsReportInFlight.get(cacheKey);
+      if (inFlight) return inFlight;
     }
 
-    if (!force && bookingsReportPromise) {
-      return bookingsReportPromise;
-    }
-
-    bookingsReportPromise = (async () => {
+    const promise = (async () => {
       const baseUrl = getApiBaseUrl();
-      const res = await fetchWithAuth(`${baseUrl}/api/v1/reports/bookings`, {
-        method: 'GET',
-      });
+      const res = await fetchWithAuth(
+        `${baseUrl}/api/v1/reports/bookings${qs ? `?${qs}` : ''}`,
+        { method: 'GET' },
+      );
       const data = await handleReportsResponse<BookingsReportData>(res);
-      cachedBookingsReport = data;
-      lastBookingsReportTime = Date.now();
+      bookingsReportCache.set(cacheKey, { data, time: Date.now() });
       return data;
     })().finally(() => {
-      bookingsReportPromise = null;
+      bookingsReportInFlight.delete(cacheKey);
     });
-
-    return bookingsReportPromise;
+    bookingsReportInFlight.set(cacheKey, promise);
+    return promise;
   },
 };

@@ -3,7 +3,9 @@ import YarLogo from '@/components/YarLogo';
 import { Button } from '@/components/ui/button';
 import { Eye, EyeOff, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { auth } from './access';
-import { Field, useWords, errorText } from '../accounts/AccountUI';
+import { Field } from '../accounts/AccountUI';
+import { useT } from '../i18n/prefs';
+import { errorText } from '../i18n/errorText';
 import { usePrefs } from '../i18n/prefs';
 import PhoneField from '../accounts/PhoneField';
 import { iraqiPhone } from '../accounts/phone';
@@ -20,7 +22,7 @@ export function formatInternationalPhone(countryCode, input) {
 }
 
 export default function LoginScreen({ initialMode }) {
-  const t = useWords(), { lang } = usePrefs();
+  const t = useT(), { lang } = usePrefs();
 
   // If user is already authenticated with an active session, redirect straight to dashboard
   useEffect(() => {
@@ -32,16 +34,20 @@ export default function LoginScreen({ initialMode }) {
     }
   }, []);
 
-  // Initial mode from prop, URL query or path if present
-  const isRegisterInitial = typeof window !== 'undefined' && (
+  // There is no registration on the admin screen: registering creates a
+  // customer account, which never grants dashboard access. A /register visit
+  // therefore lands on sign-in with an explanatory notice instead of a form.
+  const registerRequested = initialMode === 'register' || (typeof window !== 'undefined' && (
     window.location.pathname === '/register' ||
     new URLSearchParams(window.location.search).get('mode') === 'register'
-  );
+  ));
 
-  const [mode, setMode] = useState(initialMode || (isRegisterInitial ? 'register' : 'login')); // 'login' | 'register' | 'verify_otp' | 'forgot'
+  const [mode, setMode] = useState(
+    initialMode && initialMode !== 'register' ? initialMode : 'login',
+  ); // 'login' | 'forgot' | 'forgot_confirm'
 
   useEffect(() => {
-    if (initialMode && initialMode !== mode) {
+    if (initialMode && initialMode !== 'register' && initialMode !== mode) {
       setMode(initialMode);
       setError('');
       setStatusMsg('');
@@ -54,32 +60,14 @@ export default function LoginScreen({ initialMode }) {
     (typeof localStorage !== 'undefined' && localStorage.getItem('YAR_ADMIN_REMEMBER_PHONE')) || ''
   );
   const [countryCode, setCountryCode] = useState('+964');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [countdown, setCountdown] = useState(0);
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [busy, setBusy] = useState(false);
-
-  // 60-second cooldown timer for WhatsApp OTP resend
-  useEffect(() => {
-    if (mode === 'verify_otp' && countdown === 0) {
-      setCountdown(60);
-    }
-  }, [mode]);
-
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const timer = setInterval(() => {
-      setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [countdown]);
 
   function resetState() {
     setError('');
@@ -115,79 +103,6 @@ export default function LoginScreen({ initialMode }) {
     } finally {
       setBusy(false);
       setPassword('');
-    }
-  }
-
-  async function handleRegister(e) {
-    e.preventDefault();
-    setError('');
-    setStatusMsg('');
-
-    if (password.length < 12 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      setError(t('يجب أن تتكون كلمة المرور من 12 خانة على الأقل، وتحتوي على أحرف وأرقام.', 'Password must be at least 12 characters and include letters and numbers.'));
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError(t('كلمتا المرور غير متطابقتين.', 'Passwords must match.'));
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const formattedPhone = formatInternationalPhone(countryCode, identifier);
-      await authApi.register({
-        name: name.trim(),
-        phone: formattedPhone,
-        password,
-        email: email.trim() || undefined,
-      });
-      setIdentifier(formattedPhone);
-      setStatusMsg(t('تم إرسال رمز التحقق إلى واتساب بنجاح.', 'Verification code sent to WhatsApp successfully.'));
-      setCountdown(60);
-      setMode('verify_otp');
-    } catch (err) {
-      setError(errorText(err, lang));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyOtp(e) {
-    e.preventDefault();
-    setError('');
-    setStatusMsg('');
-    setBusy(true);
-    try {
-      const formattedPhone = formatInternationalPhone(countryCode, identifier);
-      await authApi.verifyOtp(formattedPhone, otpCode.trim());
-      setStatusMsg(t('تم تفعيل الحساب بنجاح! جاري تسجيل الدخول...', 'Account activated successfully! Signing in...'));
-      try {
-        await auth.signIn(formattedPhone, password);
-        window.location.replace('/dashboard');
-      } catch {
-        setMode('login');
-        setStatusMsg(t('تم تفعيل الحساب بنجاح. يمكنك الآن تسجيل الدخول.', 'Account activated successfully. You can now sign in.'));
-      }
-    } catch (err) {
-      setError(errorText(err, lang));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleResendOtp() {
-    if (countdown > 0 || busy) return;
-    setError('');
-    setBusy(true);
-    try {
-      const formattedPhone = formatInternationalPhone(countryCode, identifier);
-      await authApi.requestOtp(formattedPhone);
-      setStatusMsg(t('تمت إعادة إرسال رمز التحقق بنجاح.', 'Verification code resent successfully.'));
-      setCountdown(60);
-    } catch (err) {
-      setError(errorText(err, lang));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -261,20 +176,14 @@ export default function LoginScreen({ initialMode }) {
         <>
           <h1>{t('تسجيل الدخول', 'Sign In')}</h1>
           <p>{t('أدخل اسم المستخدم أو رقم الهاتف وكلمة المرور للوصول إلى لوحة التحكم', 'Enter your username or mobile number and password to access the dashboard.')}</p>
-        </>
-      )}
-
-      {mode === 'register' && (
-        <>
-          <h1>{t('إنشاء حساب جديد', 'Create an Account')}</h1>
-          <p>{t('أدخل بياناتك للتسجيل وسنرسل رمز التحقق عبر واتساب', 'Enter your details to register; an OTP will be sent via WhatsApp')}</p>
-        </>
-      )}
-
-      {mode === 'verify_otp' && (
-        <>
-          <h1>{t('تأكيد وتفعيل الحساب', 'Verify & Activate Account')}</h1>
-          <p>{t('أدخل رمز التحقق (OTP) المكوّن من 6 أرقام المرسل عبر واتساب', 'Enter the 6-digit verification code sent via WhatsApp')}</p>
+          {registerRequested && (
+            <p role="status">
+              {t(
+                'إنشاء الحساب مخصص لعملاء تطبيق YAR ولا يمنح دخول لوحة الإدارة. دخول اللوحة للموظفين المصرّح لهم فقط، وتُنشأ حساباتهم من داخل اللوحة.',
+                'Account registration is for YAR app customers and does not grant dashboard access. Dashboard access is for authorized staff only, whose accounts are created inside the dashboard.',
+              )}
+            </p>
+          )}
         </>
       )}
 
@@ -345,97 +254,6 @@ export default function LoginScreen({ initialMode }) {
         </form>
       )}
 
-      {mode === 'register' && (
-        <form onSubmit={handleRegister} className="account-form">
-          <Field
-            label={t('الاسم الكامل', 'Full Name')}
-            autoComplete="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-          <PhoneField
-            label={t('رقم الهاتف (مع الرمز الدولي)', 'Phone Number')}
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            country={countryCode}
-            onCountryChange={setCountryCode}
-            lang={lang}
-            required
-          />
-          <Field
-            label={t('البريد الإلكتروني (اختياري)', 'Email (Optional)')}
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <div className="account-password">
-            <Field
-              label={t('كلمة المرور', 'Password')}
-              type={show ? 'text' : 'password'}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              onClick={() => setShow(!show)}
-            >
-              {show ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
-          <small style={{ color: 'var(--muted-foreground)', fontSize: '11px', marginBlockStart: '-8px' }}>
-            {t('يجب أن تتكون كلمة المرور من 12 خانة على الأقل وتتضمن أحرفاً وأرقاماً.', 'Must be at least 12 characters and include letters and numbers.')}
-          </small>
-          <Field
-            label={t('تأكيد كلمة المرور', 'Confirm Password')}
-            type={show ? 'text' : 'password'}
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-          />
-          <Button disabled={busy} type="submit">
-            {busy ? t('جاري المعالجة…', 'Processing…') : t('إنشاء الحساب والمتابعة', 'Register & Proceed')}
-            <ArrowUpRight />
-          </Button>
-        </form>
-      )}
-
-      {mode === 'verify_otp' && (
-        <form onSubmit={handleVerifyOtp} className="account-form">
-          <Field
-            label={t('رمز التحقق (OTP)', 'Verification Code (OTP)')}
-            placeholder="123456"
-            autoComplete="one-time-code"
-            value={otpCode}
-            onChange={(e) => setOtpCode(e.target.value)}
-            required
-          />
-          <Button disabled={busy} type="submit">
-            {busy ? t('جاري المعالجة…', 'Processing…') : t('تأكيد وتفعيل', 'Verify & Activate')}
-            <ArrowUpRight />
-          </Button>
-          <Button
-            variant="outline"
-            type="button"
-            disabled={busy || countdown > 0}
-            onClick={handleResendOtp}
-          >
-            {countdown > 0
-              ? t(
-                  `إعادة إرسال رمز التحقق (${countdown} ثانية)`,
-                  `Resend verification code (${countdown}s)`
-                )
-              : t('إعادة إرسال رمز التحقق', 'Resend Verification Code')}
-          </Button>
-        </form>
-      )}
-
       {mode === 'forgot' && (
         <form onSubmit={handleForgot} className="account-form">
           <PhoneField
@@ -496,20 +314,6 @@ export default function LoginScreen({ initialMode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 12 }}>
         {mode === 'login' && (
           <>
-            <Button
-              variant="link"
-              type="button"
-              style={{ color: 'var(--ink)' }}
-              onClick={() => {
-                resetState();
-                setMode('register');
-                if (typeof window !== 'undefined' && window.location.pathname === '/login') {
-                  window.history.pushState({}, '', '/register');
-                }
-              }}
-            >
-              {t('ليس لديك حساب؟ إنشاء حساب جديد', 'Don’t have an account? Create an account')}
-            </Button>
             <Button
               variant="link"
               type="button"

@@ -40,30 +40,3 @@ export const hotelFields = [
   { key: 'rooms', type: 'repeat', maxItems: 30, fields: roomFields },
   n('modelVersion'),
 ];
-
-const p = ['assets/external/image-03.jpg', 'assets/external/image-02.jpg', 'assets/external/image-06.jpg'];
-const rate = (id, mealPlan, nightlyPrice, extra = {}) => ({ id, mealPlan, rateType: 'standard', currency: 'IQD', priceBasis: 'per_room_night', nightlyPrice, status: 'active', refundability: 'unknown', notes: 'سعر نموذجي للتجربة فقط؛ ليس سعر مورد فعلي.', ...extra });
-
-/** Clearly fictional sample used to exercise the full hotel configuration. */
-export const sampleResort = {
-  id: 'DEMO-FINAL-CAT-hotel-yar-resort', name: 'منتجع YAR (نموذج)', nameEn: 'YAR Resort (Sample)', code: 'YAR-RES-01', hotelType: 'resort', stars: 5,
-  country: 'إيران', city: 'شمال إيران', area: 'الساحل', address: 'عنوان نموذجي على الساحل — بيانات تجريبية',
-  description: 'منتجع نموذجي لاختبار إدارة الغرف والإطلالات وأنظمة الوجبات. جميع البيانات والأسعار تجريبية.',
-  descriptionEn: 'A fictional resort used to validate room, view and meal-plan management. All data and prices are samples.',
-  checkIn: '14:00', checkOut: '12:00', cancellationPolicy: 'سياسة نموذجية؛ تُعتمد السياسة النهائية مع المورد قبل الحجز.',
-  photos: [p[0], p[1]], gallery: [], status: 'draft', modelVersion: 3,
-  facilities: ['free_wifi', 'outdoor_pool', 'gym', 'spa', 'restaurant', 'reception_24h', 'free_parking'].map(code => ({ code, charge: code === 'spa' ? 'paid' : 'included', notes: '' })),
-  rooms: [
-    { id: 'yar-resort-standard-garden', name: 'غرفة قياسية — إطلالة حديقة', nameEn: 'Standard Room — Garden View', category: 'standard', viewType: 'garden',
-      beds: [{ type: 'queen', quantity: 1 }], bedGuaranteed: true, size: 28, standardAdults: 2, maxAdults: 2, maxChildren: 1, capacity: 3, includedGuests: 2,
-      extraAdultAllowed: false, extraChildAllowed: true, extraBedAvailable: false, babyCotAvailable: true, inventory: 10,
-      amenityCodes: ['air_conditioning', 'room_wifi', 'tv', 'minibar', 'private_bathroom'], privateBathroom: true, photos: [p[2]], gallery: [],
-      ratePlans: [rate('yar-std-ro', 'RO', 120000), rate('yar-std-bb', 'BB', 140000)], seasons: [], availability: [] },
-    { id: 'yar-resort-deluxe-sea', name: 'غرفة ديلوكس — إطلالة بحر', nameEn: 'Deluxe Room — Sea View', category: 'deluxe', viewType: 'sea',
-      beds: [{ type: 'king', quantity: 1 }], bedGuaranteed: true, size: 35, standardAdults: 2, maxAdults: 2, maxChildren: 1, capacity: 3, includedGuests: 2,
-      extraAdultAllowed: false, extraChildAllowed: true, extraBedAvailable: false, babyCotAvailable: true, inventory: 6,
-      amenityCodes: ['balcony', 'air_conditioning', 'room_wifi', 'smart_tv', 'minibar', 'bathtub', 'private_bathroom'], privateBathroom: true, photos: [p[0]], gallery: [],
-      ratePlans: [rate('yar-dlx-ro', 'RO', 150000), rate('yar-dlx-bb', 'BB', 175000), rate('yar-dlx-hb', 'HB', 205000, { secondMeal: 'dinner' }), rate('yar-dlx-fb', 'FB', 230000), rate('yar-dlx-ai', 'AI', 280000, { benefits: 'تُحدد مزايا الباقة الشاملة مع الفندق.' })],
-      seasons: [], availability: [] },
-  ],
-};

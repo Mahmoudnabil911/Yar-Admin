@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogTypes } from '../../services/models';
@@ -23,15 +25,13 @@ export function CatalogEditor({
   syncNote
 }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const config = catalogTypes[catalogKey];
-  const [localProviders] = useState(() => catalogStorage.getRecords('providers'));
-  const allProviders = externalProviders !== undefined ? externalProviders : localProviders;
+  const allProviders = externalProviders !== undefined ? externalProviders : [];
 
   const existingRecord = useMemo(() => {
     if (externalRecord !== undefined) return externalRecord;
-    if (!recordId || recordId === 'new') return null;
-    const records = catalogStorage.getRecords(catalogKey);
-    return records.find(r => r.id === recordId) || null;
+    return null;
   }, [catalogKey, recordId, externalRecord]);
 
   const [record, setRecord] = useState(() => {
@@ -56,6 +56,121 @@ export function CatalogEditor({
   }, [externalRecord, recordId, catalogKey]);
 
   const isExisting = Boolean(existingRecord?.id);
+  const isServerMode = typeof onSaveRecord === 'function';
+
+  // In server mode, tours/cars get extra explicit fields so no supplier
+  // cost, price basis, pickup point, or description is invented on save.
+  // The provider dropdown lists suppliers by their real service_type.
+  const effectiveFields = useMemo(() => {
+    if (!isServerMode || !['tours', 'cars'].includes(catalogKey)) {
+      return config.fields;
+    }
+    const providerTypeLabels = {
+      flight: 'طيران',
+      hotel: 'فندق',
+      package: 'باقة',
+      car: 'سيارات',
+      transfer: 'نقل',
+      tour: 'جولات',
+    };
+    const relevantTypes = catalogKey === 'tours' ? ['tour'] : ['car', 'transfer'];
+    return config.fields.flatMap(field => {
+      if (field.key === 'serviceProvider') {
+        return [{
+          ...field,
+          label: catalogKey === 'tours' ? 'مزوّد الجولات (اختياري)' : 'مزوّد النقل/السيارات',
+          options: ({ providers }) => (providers || [])
+            .filter(provider =>
+              relevantTypes.includes(provider.serviceType) ||
+              String(provider.id) === String(record.serviceProvider || ''))
+            .map(provider => ({
+              value: provider.id,
+              label: `${provider.name} · ${provider.serviceType
+                ? (providerTypeLabels[provider.serviceType] || provider.serviceType)
+                : 'نوع غير محدد'}${provider.status === 'archived'
+                ? ' · مؤرشف'
+                : provider.status === 'draft' ? ' · مسودة' : ''}`,
+            })),
+        }];
+      }
+      if (catalogKey === 'tours' && field.key === 'priceUSD') {
+        return [
+          field,
+          {
+            key: 'supplierCostUSD',
+            label: 'تكلفة المورّد بالدولار',
+            type: 'number',
+            required: true,
+            min: 0.01,
+            step: 0.01,
+            help: 'التكلفة الفعلية من المورّد؛ لا تُحسب تلقائيًا من سعر البيع.',
+          },
+          {
+            key: 'priceBasisEnum',
+            label: 'أساس السعر عند الحجز',
+            type: 'select',
+            options: [
+              { value: 'per_person', label: 'للفرد' },
+              { value: 'per_group', label: 'للمجموعة' },
+              { value: 'legacy', label: 'قديم (legacy)' },
+            ],
+            help: 'اختياري؛ إن تُرك فارغًا لا يُرسل إلى الخادم.',
+          },
+          {
+            key: 'minimumGuests',
+            label: 'الحد الأدنى للضيوف',
+            type: 'number',
+            min: 1,
+            step: 1,
+            help: 'اختياري؛ إن تُرك فارغًا لا يُرسل إلى الخادم.',
+          },
+          {
+            key: 'pickupLocation',
+            label: 'نقطة الالتقاط',
+            type: 'text',
+            placeholder: 'اختياري',
+          },
+          {
+            key: 'dropoffLocation',
+            label: 'نقطة النزول',
+            type: 'text',
+            placeholder: 'اختياري',
+          },
+          {
+            key: 'description',
+            label: 'وصف الجولة',
+            type: 'textarea',
+            placeholder: 'اختياري؛ لا يُنسخ من المسار تلقائيًا',
+          },
+        ];
+      }
+      if (catalogKey === 'cars' && field.key === 'cityPrices') {
+        return [{
+          ...field,
+          fields: [
+            ...field.fields,
+            {
+              key: 'pickup_supplier_cost_usd',
+              label: 'تكلفة المورّد للاستقبال بالدولار',
+              type: 'number',
+              required: true,
+              min: 0.01,
+              step: 0.01,
+            },
+            {
+              key: 'roundtrip_supplier_cost_usd',
+              label: 'تكلفة المورّد للذهاب والعودة بالدولار',
+              type: 'number',
+              required: true,
+              min: 0.01,
+              step: 0.01,
+            },
+          ],
+        }];
+      }
+      return [field];
+    });
+  }, [isServerMode, catalogKey, config.fields, record.serviceProvider]);
 
   // Field change helpers
   const handleFieldChange = (key, value) => {
@@ -132,18 +247,73 @@ export function CatalogEditor({
         status,
         updatedAt: new Date().toISOString()
       };
+      if (onSaveRecord) {
+        // Server mode applies the model validation before saving
+        // (published tour photo/inclusions, duplicate car city,
+        // round-trip price >= pickup price, ...). A supplier whose real
+        // type is 'car' satisfies the cars model, which expects 'transfer'.
+        const providersForValidation = allProviders.map(provider =>
+          catalogKey === 'cars' && provider.serviceType === 'car'
+            ? { ...provider, serviceType: 'transfer' }
+            : provider);
+        const modelError = config.validate?.(candidate, {
+          providers: providersForValidation,
+        });
+        if (modelError) throw new Error(modelError);
+
+        if (catalogKey === 'tours') {
+          const supplierCost = candidate.supplierCostUSD;
+          if (
+            supplierCost == null || supplierCost === '' ||
+            !Number.isFinite(Number(supplierCost)) || Number(supplierCost) <= 0
+          ) {
+            throw new Error('أدخل تكلفة المورّد للجولة بالدولار (أكبر من صفر) قبل الحفظ؛ لا تُحسب تلقائيًا من سعر البيع.');
+          }
+          if (
+            candidate.minimumGuests != null && candidate.minimumGuests !== '' &&
+            (!Number.isInteger(Number(candidate.minimumGuests)) ||
+              Number(candidate.minimumGuests) < 1)
+          ) {
+            throw new Error('الحد الأدنى للضيوف يجب أن يكون رقمًا صحيحًا من 1 فأكثر، أو اتركه فارغًا.');
+          }
+        }
+
+        if (catalogKey === 'cars') {
+          for (const row of candidate.cityPrices || []) {
+            const cityName = String(row.city || '').trim() || 'المدينة المحددة';
+            const pickupCost = row.pickup_supplier_cost_usd;
+            const roundtripCost = row.roundtrip_supplier_cost_usd;
+            if (
+              pickupCost == null || pickupCost === '' ||
+              !Number.isFinite(Number(pickupCost)) || Number(pickupCost) <= 0
+            ) {
+              throw new Error(`أدخل تكلفة المورّد للاستقبال في ${cityName} بالدولار (أكبر من صفر) قبل الحفظ.`);
+            }
+            if (
+              roundtripCost == null || roundtripCost === '' ||
+              !Number.isFinite(Number(roundtripCost)) || Number(roundtripCost) <= 0
+            ) {
+              throw new Error(`أدخل تكلفة المورّد للذهاب والعودة في ${cityName} بالدولار (أكبر من صفر) قبل الحفظ.`);
+            }
+          }
+        }
+      }
       const form = await addPhotoFiles(catalogFormData(candidate),candidate);
       if (onSaveRecord) {
         const saved = await onSaveRecord(candidate, form);
-        toast(`تم حفظ ${saved?.name || candidate.name} بنجاح.`);
+        if (saved?.partialWarning) {
+          toast(saved.partialWarning);
+        } else {
+          toast({ ar: `تم حفظ ${saved?.name || candidate.name} بنجاح.`, en: `${saved?.name || candidate.name} saved successfully.` });
+        }
       } else {
-        // The local adapter receives the multipart form contract; no network upload yet.
-        const saved = await catalogStorage.saveForm(catalogKey, candidate, form);
-        toast(`تم حفظ ${saved.name} في المعاينة المحلية.`);
+        // No server save handler is wired for this catalog: fail
+        // explicitly instead of saving in the browser.
+        await catalogStorage.saveForm(catalogKey, candidate, form);
       }
       onBack();
     } catch (err) {
-      setErrorMsg(err?.message || 'تعذر حفظ التغييرات.');
+      setErrorMsg(errorText(err, lang, 'تعذر حفظ التغييرات.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -282,7 +452,9 @@ export function CatalogEditor({
           <h1 id="catalog-title" tabIndex={-1}>
             {isExisting ? `تعديل ${config.singular}` : config.addLabel}
           </h1>
-          <p>بيانات تجريبية؛ الحفظ يحدّث قوائم الإدارة في هذا المتصفح.</p>
+          <p>{isServerMode
+            ? 'الحفظ يرسل التغييرات إلى الخادم.'
+            : 'غير متاح حاليًا: الحفظ على الخادم غير مربوط لهذا القسم.'}</p>
         </div>
         <div className="heading-actions">
           <button type="button" className="button secondary" onClick={onBack}>
@@ -315,7 +487,7 @@ export function CatalogEditor({
             </div>
 
             <div className="editor-grid">
-              {config.fields.map(field => {
+              {effectiveFields.map(field => {
                 if (field.type === 'repeat') {
                   const rows = Array.isArray(record[field.key]) ? record[field.key] : [];
                   const legendPrefix = catalogKey === 'hotels' ? 'نوع الغرفة' : catalogKey === 'packages' ? 'خيار الفندق' : 'الخيار';
@@ -425,7 +597,7 @@ export function CatalogEditor({
           {catalogKey==='hotels'&&<section className="hotel-price-summary"><span>الليلة تبدأ من</span><strong>{minimumRoomPrice(record.rooms)?.toLocaleString('en-US')||'—'} <small>د.ع</small></strong>{(record.rooms||[]).map((room,i)=><article className="hotel-room-preview" key={i}>{room.photos?.[0]&&<img src={imageSource(room.photos[0])} alt={room.name||'الغرفة'}/>}<strong>{room.name||`نوع الغرفة ${i+1}`}</strong><small>{room.capacity||'—'} · {room.bedType||'—'}</small><span className="hotel-room-price">{Number(room.nightlyPrice||0).toLocaleString('en-US')} د.ع</span></article>)}</section>}
           <section className="panel publishing-panel">
             <h2>حالة العرض</h2>
-            <label htmlFor="record-status">الحالة في المعاينة</label>
+            <label htmlFor="record-status">{isServerMode ? 'حالة النشر على الخادم' : 'حالة النشر'}</label>
             <select
               id="record-status"
               value={status}
@@ -436,11 +608,13 @@ export function CatalogEditor({
               ))}
             </select>
             <p>
-              «منشور» يظهر كسجل جاهز داخل هذه المعاينة فقط. لا تُرسل التغييرات إلى تطبيق المسافرين.
+              {isServerMode
+                ? '«منشور» يعني أن السجل منشور على الخادم ومتاح لتطبيق المسافرين.'
+                : 'غير متاح حاليًا: لا تُحفظ التغييرات ولا تُرسل إلى الخادم من هذا المسار.'}
             </p>
             <div className="editor-source">
               <span className="tiny-dot green"></span>
-              {syncNote || 'حفظ محلي · بيانات تجريبية'}
+              {syncNote || (isServerMode ? 'الحفظ على الخادم' : 'غير متاح حاليًا')}
             </div>
           </section>
 

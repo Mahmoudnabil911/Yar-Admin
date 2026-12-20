@@ -1,7 +1,22 @@
-import {beforeEach,it,expect} from 'vitest';
+import { beforeEach, it, expect, vi } from 'vitest';
 import * as R from '@/yar/accounts/repository';
-beforeEach(()=>localStorage.clear());
-const pass=Array.from({length:9},(_,i)=>i+1).join('');
-it('owner demo aliases sign in directly with their requested password',async()=>{await R.login('admin',pass);expect(R.currentAccount()?.role).toBe('admin');expect(R.currentAccount()?.mustChangePassword).toBe(false);R.logout();await R.login('booking',pass);expect(R.currentAccount()?.role).toBe('booking_employee');expect(R.currentAccount()?.mustChangePassword).toBe(false);expect(JSON.parse(localStorage.getItem(R.ACCOUNT_KEY)||'{}').users).toHaveLength(2);});
-it('wrong password cannot provision accounts',async()=>{await expect(R.login('admin','wrong')).rejects.toThrow('Incorrect');expect(localStorage.getItem(R.ACCOUNT_KEY)).toBeNull();});
-it('retains existing data and persists account changes rather than re-seeding',async()=>{localStorage.setItem(R.ACCOUNT_KEY,JSON.stringify({version:2,users:[],requests:[{id:'retained'}],notifications:[],audit:[],throttle:{}}));await R.login('admin',pass);const d=JSON.parse(localStorage.getItem(R.ACCOUNT_KEY)||'{}');expect(d.requests[0].id).toBe('retained');d.users.find((u:{username:string})=>u.username==='booking').status='inactive';localStorage.setItem(R.ACCOUNT_KEY,JSON.stringify(d));R.logout();await expect(R.login('booking',pass)).rejects.toThrow('inactive');});
+
+beforeEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
+
+it('has no local sign-in aliases: login goes to the server only', async () => {
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+  await expect(R.login('admin', '123456789')).rejects.toThrow();
+  await expect(R.login('booking', '123456789')).rejects.toThrow();
+  expect(R.currentAccount()).toBeNull();
+  expect(localStorage.getItem(R.ACCOUNT_KEY)).toBeNull();
+});
+
+it('session profile comes from the server user only', () => {
+  const admin = R.syncUserSession({ id: 1, name: 'مدير النظام', phone: '+9647831400500', role: 'admin' });
+  expect(admin?.role).toBe('admin');
+  expect(admin?.mustChangePassword).toBe(false);
+  R.logout();
+  const employee = R.syncUserSession({ id: 2, name: 'موظف الحجوزات', phone: '+9647701234567', role: 'booking_employee' });
+  expect(employee?.role).toBe('booking_employee');
+  expect(localStorage.getItem(R.ACCOUNT_KEY)).toBeNull();
+});

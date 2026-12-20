@@ -1,47 +1,17 @@
 import { assertCan } from '../../auth/access';
-import { contentModel as M } from '../models';
-import { catalogStorage } from './catalogStorage';
+import { UNAVAILABLE_NOTICE, unavailableError, purgeLegacyBusinessData } from './unavailable';
 
-const STORAGE = 'YAR_ADMIN_CONTENT_V1';
-const clone = value => JSON.parse(JSON.stringify(value));
+// Server-only content access. CMS records come from the backend
+// (API 095-104) and are handled by the content page; this module keeps no
+// local copy, so without server records it is empty and writes fail
+// explicitly instead of saving in the browser.
+purgeLegacyBusinessData();
 
 class ContentStorage {
   constructor() {
     this.records = [];
-    this.notice = '';
+    this.notice = UNAVAILABLE_NOTICE;
     this.listeners = new Set();
-    this.init();
-  }
-
-  getContext() {
-    return { packages: catalogStorage.getRecords('packages') };
-  }
-
-  init() {
-    try {
-      const raw = localStorage.getItem(STORAGE);
-      if (raw !== null) {
-        const saved = JSON.parse(raw);
-        if (saved?.version !== 1 || !Array.isArray(saved.records)) throw new Error();
-        this.records = M.sanitizeRecords(saved.records);
-      } else {
-        this.records = M.sanitizeRecords(clone(M.seed));
-      }
-    } catch {
-      this.records = M.sanitizeRecords(clone(M.seed));
-      this.notice = 'تعذر قراءة المحتوى المحفوظ. تُعرض نسخة المحتوى الأساسية للمعاينة.';
-    }
-  }
-
-  persist(next) {
-    try {
-      localStorage.setItem(STORAGE, JSON.stringify({ version: 1, records: clone(next) }));
-      this.records = clone(next);
-      this.notify();
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   subscribe(listener) {
@@ -56,52 +26,25 @@ class ContentStorage {
   }
 
   getRecords() {
-    return clone(this.records);
+    return [];
   }
 
-  getSingleton(type) {
-    return clone(this.records.find(r => r.kind === type) || null);
+  getSingleton() {
+    return null;
   }
 
-  saveDraft(kind, id, draftPayload) {
+  commit() {
     assertCan('content.manage');
-    const context = this.getContext();
-    const next = M.saveDraft(this.records, kind, id, draftPayload, context);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
+    throw unavailableError('حفظ المحتوى يتم على الخادم فقط (API 095-104)، وهذا المسار غير مربوط بنقطة نهاية.');
   }
 
-  publish(id) {
-    assertCan('content.manage');
-    const context = this.getContext();
-    const next = M.publish(this.records, id, context);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
-  }
-
-  discardDraft(id) {
-    assertCan('content.manage');
-    const next = M.discardDraft(this.records, id);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
-  }
-
-  archive(id) {
-    assertCan('content.manage');
-    const next = M.archive(this.records, id);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
-  }
-
-  restoreItem(id) {
-    assertCan('content.manage');
-    const next = M.restore(this.records, id);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
-  }
-
-  move(id, direction) {
-    assertCan('content.manage');
-    const next = M.move(this.records, id, direction);
-    if (!this.persist(next)) throw new Error('تعذر الحفظ في مساحة التخزين المحلية.');
-  }
+  saveDraft() { this.commit(); }
+  publish() { this.commit(); }
+  discardDraft() { this.commit(); }
+  archive() { this.commit(); }
+  restoreItem() { this.commit(); }
+  move() { this.commit(); }
 }
 
 export const contentStorage = new ContentStorage();
 export default contentStorage;
-

@@ -3,7 +3,7 @@
  * Endpoints:
  * - GET  /api/v1/flights/status              (API 127 | حالة ربط الطيران)
  * - GET  /api/v1/app/airports                (API 018 | بحث المطارات)
- * - POST /api/v1/flights/<op>                (APIs 128-150, 155 | عمليات الطيران)
+ * - POST /api/v1/flights/<op>                (APIs 128-150 | عمليات الطيران)
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
@@ -17,7 +17,6 @@ export interface FlightStatusData {
   flight_ticketing_enabled: boolean;
   cancellation_and_refunds_enabled: boolean;
   live_results: boolean;
-  mock_results: boolean;
   environment: string;
   required_to_enable?: string[];
   supported_operations?: string[];
@@ -42,6 +41,8 @@ const OPERATION_PATH_MAP: Record<string, string> = {
   AirFareLookUpCalendar: '/api/v1/flights/AirFareLookUpCalendar',
   AirSplittedSearch: '/api/v1/flights/AirSplittedSearch',
   AirTravelRestriction: '/api/v1/flights/AirTravelRestriction',
+  AirAddBookingNotes: '/api/v1/flights/AirAddBookingNotes',
+  AirMessageAlert: '/api/v1/flights/AirMessageAlert',
   AirBaggages: '/api/v1/flights/baggage',
   AirLowFareSearch: '/api/v1/flights/search',
   AirRules: '/api/v1/flights/rules',
@@ -96,10 +97,14 @@ export const flightsApi = {
   },
 
   /**
-   * APIs 128-150 / 155 | Execute a PartoCRS flight operation on the backend
+   * APIs 128-150 | Execute a documented PartoCRS flight operation on the backend.
+   * Unknown operations are rejected here instead of being sent to a generic route.
    */
   async callPartoOperation<T = any>(operation: string, payload: Record<string, unknown>): Promise<T> {
-    const path = OPERATION_PATH_MAP[operation] || `/api/v1/flights/${encodeURIComponent(operation)}`;
+    const path = OPERATION_PATH_MAP[operation];
+    if (!path) {
+      throw new Error('عملية الطيران غير متاحة حاليًا.');
+    }
     const res = await fetchWithAuth(`${getApiBaseUrl()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

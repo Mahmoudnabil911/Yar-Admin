@@ -1,10 +1,10 @@
-import { uiLocale } from '../../i18n/prefs';
+import { uiLocale, usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import OverviewWidget from '../../inbox/OverviewWidget';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Skeleton, TableSkeleton, ListRowsSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
-import { catalogStorage } from '../../services/storage/catalogStorage';
 import { operationsModel as M } from '../../services/models';
 import { can } from '../../auth/access';
 import { useSession } from '../../auth/useSession';
@@ -12,10 +12,12 @@ import { isAuthenticated } from '../../services/api/authApi';
 import { bookingsApi } from '../../services/api/bookingsApi';
 import { suppliersApi } from '../../services/api/suppliersApi';
 import { flightsApi } from '../../services/api/flightsApi';
+import { reportsApi } from '../../services/api/reportsApi';
 
 export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   const session = useSession();
   const toast = useToast();
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
   const isAdmin = can('overview.management_kpis');
   const canManageCatalog = can('catalog.manage');
@@ -41,20 +43,44 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
   const [providers, setProviders] = useState([]);
   const [providersLoading, setProvidersLoading] = useState(hasAuth);
   const [flightStatus, setFlightStatus] = useState(null);
+  const [serverSummary, setServerSummary] = useState(null);
+  const [serverSummaryError, setServerSummaryError] = useState('');
+  const [providersStatus, setProvidersStatus] = useState(null);
+  const [bookingsError, setBookingsError] = useState('');
   const [togglingProviderId, setTogglingProviderId] = useState(null);
 
   const loadBookings = useCallback(async (force = false) => {
     setBookingsLoading(true);
+    setBookingsError('');
     try {
       const result = await bookingsApi.listBookings({ limit: 100 }, force);
       setBookings((result.items || []).map(bookingsApi.mapRecordToRow));
       setLastUpdatedAt(new Date());
-    } catch {
+    } catch (err) {
       setBookings([]);
+      setBookingsError(errorText(err, lang, 'غير متاح حاليًا'));
     } finally {
       setBookingsLoading(false);
     }
-  }, []);
+  }, [lang]);
+
+  // API 114 server summary + API 117 providers readiness. The 114 schema
+  // documents data as a bare object, so scalars are rendered as returned.
+  const loadServerSummary = useCallback(async (force = false) => {
+    if (!isAuthenticated()) return;
+    try {
+      const [summary, status] = await Promise.all([
+        reportsApi.getDashboardSummary(force),
+        suppliersApi.getProvidersStatus().catch(() => null),
+      ]);
+      setServerSummary(summary);
+      setServerSummaryError('');
+      if (status) setProvidersStatus(status);
+    } catch (err) {
+      setServerSummary(null);
+      setServerSummaryError(errorText(err, lang, 'غير متاح حاليًا'));
+    }
+  }, [lang]);
 
   const loadProviders = useCallback(async () => {
     if (!hasAuth) {
@@ -80,8 +106,9 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
 
   const handleRefreshOverview = useCallback(() => {
     loadBookings(true);
+    loadServerSummary(true);
     if (hasAuth) loadProviders();
-  }, [loadBookings, loadProviders, hasAuth]);
+  }, [loadBookings, loadServerSummary, loadProviders, hasAuth]);
 
   useEffect(() => {
     loadBookings();
@@ -100,7 +127,8 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
 
   useEffect(() => {
     loadProviders();
-  }, [loadProviders]);
+    loadServerSummary();
+  }, [loadProviders, loadServerSummary]);
 
   // Close menus on click outside
   useEffect(() => {
@@ -158,26 +186,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
           };
         });
     }
-    return providers
-      .filter((p) => p.serviceType === 'flight' && p.status !== 'archived')
-      .map((p, i) => {
-        const channelLabel =
-          { ndc: 'NDC', gds: 'GDS', direct: 'API', manual: 'يدوي' }[p.channel] || 'API';
-        let conn =
-          p.operatingEnabled === false
-            ? 'paused'
-            : p.status === 'published'
-              ? p.connectionState || 'offline'
-              : 'offline';
-        return {
-          id: p.id,
-          name: p.name,
-          source: channelLabel,
-          connection: conn,
-          operatingEnabled: p.operatingEnabled !== false,
-          isServer: false,
-        };
-      });
+    return [];
   }, [providers, hasAuth, flightStatus]);
 
   // Filtering for metrics & table
@@ -323,19 +332,15 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
         setProviders((prev) =>
           prev.map((p) => (p.id === id ? { ...p, operating_enabled: !currentEnabled } : p))
         );
-        toast(!currentEnabled ? 'تم تفعيل المزوّد بنجاح.' : 'تم إيقاف المزوّد مؤقتاً.');
+        toast(!currentEnabled ? { ar: 'تم تفعيل المزوّد بنجاح.', en: 'Provider enabled successfully.' } : { ar: 'تم إيقاف المزوّد مؤقتاً.', en: 'Provider paused.' });
       } catch (err) {
-        toast(err?.ar || err?.message || 'تعذر تحديث حالة المزوّد.');
+        toast(errorText(err, lang, 'تعذر تحديث حالة المزوّد.'));
       } finally {
         setTogglingProviderId(null);
       }
       return;
     }
-    try {
-      catalogStorage.updateProvider(id, { operatingEnabled: !currentEnabled });
-    } catch (err) {
-      toast(err.message);
-    }
+    toast({ ar: 'غير متاح حاليًا', en: 'Currently unavailable' });
   };
 
   const resetFilters = () => {
@@ -651,6 +656,65 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
             <bdi id="metric-pending-amount">{num(metrics.pendingAmount)} د.ع</bdi>
           </div>
         </button>
+      </section>
+
+      {bookingsError && (
+        <div className="ops-form-error" role="alert" style={{ marginBottom: 16 }}>
+          {bookingsError}{' '}
+          <button type="button" className="quiet-button" onClick={() => loadBookings(true)}>
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
+      <section className="panel" aria-label="ملخص الخادم" style={{ marginBottom: 16, padding: 16 }}>
+        <div className="panel-heading">
+          <div>
+            <h2>ملخص الخادم</h2>
+            <p>مؤشرات مجمعة من الخادم مباشرة، وحالة ربط الموردين.</p>
+          </div>
+        </div>
+        {serverSummaryError ? (
+          <p className="ops-note" role="alert">{serverSummaryError}</p>
+        ) : serverSummary ? (
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+            {Object.entries(serverSummary)
+              .filter(([, value]) => ['number', 'string', 'boolean'].includes(typeof value))
+              .map(([key, value]) => (
+                <div key={key} style={{ minWidth: 140 }}>
+                  <span style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>
+                    {{
+                      booking_count: 'إجمالي الحجوزات',
+                      total_bookings: 'إجمالي الحجوزات',
+                      count: 'إجمالي الحجوزات',
+                      pending_count: 'بانتظار التأكيد',
+                      issued_count: 'الصادرة',
+                      sales_total_iqd: 'إجمالي المبيعات IQD',
+                      sales_iqd: 'إجمالي المبيعات IQD',
+                      collected_iqd: 'المحصّل IQD',
+                      supplier_cost_total_usd: 'تكلفة الموردين USD',
+                      supplier_cost_usd: 'تكلفة الموردين USD',
+                    }[key] || key}
+                  </span>
+                  <strong><bdi>{typeof value === 'number' ? num(value) : String(value)}</bdi></strong>
+                </div>
+              ))}
+            {Object.keys(serverSummary).length === 0 && <p className="ops-note">غير متاح حاليًا</p>}
+          </div>
+        ) : (
+          <p className="ops-note">غير متاح حاليًا</p>
+        )}
+        {providersStatus && (
+          <p className="ops-note" style={{ marginTop: 12 }}>
+            حالة الربط: الفنادق {String(providersStatus.hotels || 'غير متاح حاليًا')} · الخدمات{' '}
+            {String(providersStatus.services || 'غير متاح حاليًا')} · الطيران{' '}
+            {typeof providersStatus.partocrs === 'string'
+              ? providersStatus.partocrs
+              : providersStatus.partocrs?.enabled || providersStatus.partocrs?.configured
+                ? 'مفعّل'
+                : 'غير متاح حاليًا'}
+          </p>
+        )}
       </section>
 
       {isAdmin && <ManagementKpis bookings={bookings} />}

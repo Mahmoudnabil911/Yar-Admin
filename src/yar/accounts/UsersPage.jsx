@@ -5,7 +5,9 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/Toast';
 import { TableRowsSkeleton, ListRowsSkeleton } from '../components/ui/Skeleton';
 import { usePrefs } from '../i18n/prefs';
-import { useWords, useAccounts, Field, PasswordFields, errorText } from './AccountUI';
+import { useAccounts, Field, PasswordFields } from './AccountUI';
+import { useT } from '../i18n/prefs';
+import { errorText } from '../i18n/errorText';
 import * as R from './repository';
 import PhoneField from './PhoneField';
 import { formatPhone } from './phone';
@@ -32,7 +34,7 @@ function mapBackendUser(u) {
 
 export default function UsersPage() {
   useAccounts();
-  const t = useWords();
+  const t = useT();
   const { lang } = usePrefs();
   const confirmAction = useConfirm();
   const { showToast } = useToast();
@@ -53,6 +55,8 @@ export default function UsersPage() {
   // Live backend state
   const [remoteUsers, setRemoteUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(hasAuth);
+  const [otpStatus, setOtpStatus] = useState(null);
+  const [otpError, setOtpError] = useState('');
   const [remoteAudit, setRemoteAudit] = useState([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
 
@@ -69,6 +73,26 @@ export default function UsersPage() {
       setLoadingUsers(false);
     }
   }, [lang, showToast]);
+
+  // API 091 OTP/WhatsApp provider readiness.
+  useEffect(() => {
+    if (!hasAuth) return undefined;
+    let active = true;
+    usersAdminApi
+      .getOtpStatus()
+      .then(status => {
+        if (active) {
+          setOtpStatus(status);
+          setOtpError('');
+        }
+      })
+      .catch(err => {
+        if (active) setOtpError(errorText(err, lang, 'غير متاح حاليًا'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasAuth, lang]);
 
   useEffect(() => {
     if (hasAuth) {
@@ -140,6 +164,7 @@ export default function UsersPage() {
             await usersAdminApi.updateUser(form.id, {
               name: form.name,
               active: form.status === 'active',
+              role: form.role === 'admin' ? 'admin' : 'booking_employee',
             });
           } else {
             // API 093 | POST /api/v1/admin/users
@@ -192,9 +217,9 @@ export default function UsersPage() {
   async function toggle(u) {
     if (
       !(await confirmAction({
-        title: t('تأكيد تغيير حالة الحساب', 'Confirm Account Status Change'),
+        title: { ar: 'تأكيد تغيير حالة الحساب', en: 'Confirm Account Status Change' },
         message: u.name,
-        confirmLabel: t('تأكيد', 'Confirm'),
+        confirmLabel: { ar: 'تأكيد', en: 'Confirm' },
       }))
     ) {
       return;
@@ -245,6 +270,32 @@ export default function UsersPage() {
             'Some accounts require phone review. Keep the current administrator session open until their number is corrected; names and email cannot sign in.'
           )}
         </p>
+      )}
+
+      {hasAuth && (
+        <section className="panel ops-card account-panel" style={{ marginBottom: 16, padding: 16 }}>
+          <h2>{t('حالة التحقق عبر واتساب', 'WhatsApp Verification Status')}</h2>
+          {otpError ? (
+            <p role="alert">{otpError}</p>
+          ) : otpStatus ? (
+            <p>
+              {t('المزوّد', 'Provider')}: {otpStatus.provider || '—'} ·{' '}
+              {otpStatus.configured
+                ? t('مُهيأ', 'Configured')
+                : t('غير مُهيأ', 'Not configured')}{' '}
+              · {t('صلاحية الرمز (ثانية)', 'Code validity (seconds)')}:{' '}
+              {otpStatus.otp_valid_seconds ?? '—'} ·{' '}
+              {t('مهلة إعادة الإرسال (ثانية)', 'Resend cooldown (seconds)')}:{' '}
+              {otpStatus.resend_cooldown_seconds ?? '—'} ·{' '}
+              {t('أقصى محاولات تحقق', 'Max verify attempts')}:{' '}
+              {otpStatus.max_verify_attempts ?? '—'} ·{' '}
+              {t('طلبات تحقق نشطة', 'Active challenges')}:{' '}
+              {Array.isArray(otpStatus.challenges) ? otpStatus.challenges.length : '—'}
+            </p>
+          ) : (
+            <p>{t('غير متاح حاليًا', 'Currently unavailable')}</p>
+          )}
+        </section>
       )}
 
       <div className="account-tabs">
@@ -395,7 +446,11 @@ export default function UsersPage() {
       ) : (
         <section className="panel ops-card account-panel">
           <div className="account-request-list">
-            {requests.length === 0 && <p>{t('لا توجد طلبات.', 'No requests.')}</p>}
+            {hasAuth ? (
+              <p>{t('غير متاح حاليًا', 'Currently unavailable')}</p>
+            ) : (
+              requests.length === 0 && <p>{t('لا توجد طلبات.', 'No requests.')}</p>
+            )}
             {requests
               .slice()
               .reverse()
@@ -427,10 +482,10 @@ export default function UsersPage() {
                         onClick={async () => {
                           if (
                             await confirmAction({
-                              message: t(
-                                'رفض هذا الطلب دون تغيير كلمة المرور؟',
-                                'Reject this request without changing the password?'
-                              ),
+                              message: {
+                                ar: 'رفض هذا الطلب دون تغيير كلمة المرور؟',
+                                en: 'Reject this request without changing the password?',
+                              },
                             })
                           ) {
                             try {
@@ -538,7 +593,7 @@ export default function UsersPage() {
                       </span>
                       <select
                         value={form.role}
-                        disabled={hasAuth && !isCreateMode}
+
                         onChange={e => setForm({ ...form, role: e.target.value })}
                       >
                         <option value="booking_employee">

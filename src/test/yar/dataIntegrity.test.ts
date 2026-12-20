@@ -39,12 +39,13 @@ describe('Data Integrity & Real Backend Guards', () => {
     expect(emp?.role).toBe('booking_employee');
   });
 
-  it('guards preview account fallback behind test mode in repository.js', () => {
+  it('has no local account fallback in repository.js', () => {
     const repoSource = fs.readFileSync(
       path.resolve(process.cwd(), 'src/yar/accounts/repository.js'),
       'utf8'
     );
-    expect(repoSource).toContain("import.meta.env.MODE !== 'test'");
+    expect(repoSource).not.toContain('previewAccounts');
+    expect(repoSource).not.toContain("import.meta.env.MODE");
   });
 
   it('removes hardcoded DEMO TRAVELLER and MockPartoFlightAdapter fallback from PartoFlightPanel', () => {

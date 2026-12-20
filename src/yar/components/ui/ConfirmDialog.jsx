@@ -1,9 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { usePrefs, useT } from '../../i18n/prefs';
+import { localized } from '../../i18n/translator';
 
 const Ctx = createContext(async () => true);
 
 /** Promise-based confirmation for destructive / high-impact actions. */
 export function ConfirmProvider({ children }) {
+  const { lang } = usePrefs();
+  const t = useT();
   const [state, setState] = useState(null);
   const resolver = useRef(null);
   const confirmBtn = useRef(null);
@@ -30,13 +34,13 @@ export function ConfirmProvider({ children }) {
         <>
           <div className="drawer-overlay confirm-overlay" onClick={() => close(false)} />
           <div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-msg">
-            <h2 id="confirm-title">{state.title || 'تأكيد الإجراء'}</h2>
-            <p id="confirm-msg">{state.message}</p>
+            <h2 id="confirm-title">{state.title ? localized(state.title, lang) : t('تأكيد الإجراء', 'Confirm Action')}</h2>
+            <p id="confirm-msg">{localized(state.message, lang)}</p>
             <div className="confirm-actions">
               <button type="button" className={`button ${state.danger ? 'danger' : 'primary'}`} ref={confirmBtn} onClick={() => close(true)}>
-                {state.confirmLabel || 'تأكيد'}
+                {state.confirmLabel ? localized(state.confirmLabel, lang) : t('تأكيد', 'Confirm')}
               </button>
-              <button type="button" className="button secondary" onClick={() => close(false)}>إلغاء</button>
+              <button type="button" className="button secondary" onClick={() => close(false)}>{state.cancelLabel ? localized(state.cancelLabel, lang) : t('إلغاء', 'Cancel')}</button>
             </div>
           </div>
         </>

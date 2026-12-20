@@ -1,26 +1,28 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Bell, X, CheckCheck, ArrowUpRight, KeyRound, Plane, ShieldCheck, Banknote } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useAccounts, useWords } from '../accounts/AccountUI';
+import { useAccounts } from '../accounts/AccountUI';
+import { useT } from '../i18n/prefs';
 import { usePrefs } from '../i18n/prefs';
 import * as R from '../accounts/repository';
 import { inboxApi } from '../services/api/inboxApi';
 
 export default function NotificationBell({ onNavigate, onOpenBooking }) {
   useAccounts();
-  const t = useWords();
+  const t = useT();
   const { lang } = usePrefs();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('all');
   const [serverNotifications, setServerNotifications] = useState([]);
   const [loadingServer, setLoadingServer] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const ref = useRef(null);
 
   // Load persistent notifications from backend (API 124)
-  const loadServerNotifications = useCallback(async () => {
+  const loadServerNotifications = useCallback(async (force = false) => {
     setLoadingServer(true);
     try {
-      const res = await inboxApi.getNotifications();
+      const res = await inboxApi.getNotifications(force);
       const raw = Array.isArray(res?.items) ? res.items : [];
       const normalized = raw.map((item) => {
         const titleAr =
@@ -54,9 +56,9 @@ export default function NotificationBell({ onNavigate, onOpenBooking }) {
         };
       });
       setServerNotifications(normalized);
+      setLoadError('');
     } catch (err) {
-      // Graceful fallback if guest/unauthenticated or network hiccup
-      console.warn('[Notifications] Failed to load server notifications:', err);
+      setLoadError(t('غير متاح حاليًا', 'Currently unavailable'));
     } finally {
       setLoadingServer(false);
     }
@@ -68,7 +70,7 @@ export default function NotificationBell({ onNavigate, onOpenBooking }) {
 
   useEffect(() => {
     if (open) {
-      loadServerNotifications();
+      loadServerNotifications(true);
     }
   }, [open, loadServerNotifications]);
 
@@ -82,7 +84,7 @@ export default function NotificationBell({ onNavigate, onOpenBooking }) {
     return () => window.removeEventListener('keydown', f);
   }, [open]);
 
-  // Pure server notifications only — no mock or local storage data
+  // Server notifications only.
   const allItems = useMemo(() => {
     return [...serverNotifications].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -116,25 +118,32 @@ export default function NotificationBell({ onNavigate, onOpenBooking }) {
 
   // Mark single notification as read on server (API 125)
   async function handleMarkRead(notification) {
+    const previous = serverNotifications;
     setServerNotifications((prev) =>
       prev.map((n) => (n.id === notification.id ? { ...n, readAt: new Date().toISOString() } : n))
     );
     try {
       await inboxApi.markNotificationRead(notification.id);
     } catch (err) {
-      console.error('Failed to mark notification read on server:', err);
+      setServerNotifications(previous);
+      setLoadError(t('غير متاح حاليًا', 'Currently unavailable'));
     }
   }
 
-  // Mark all visible notifications as read on server (API 125)
+  // Mark all notifications as read in one call (API 204).
   async function handleMarkAllRead(notificationsToMark) {
     const unreadList = notificationsToMark.filter((n) => !n.readAt);
     if (unreadList.length === 0) return;
-
+    const previous = serverNotifications;
     setServerNotifications((prev) =>
       prev.map((n) => ({ ...n, readAt: n.readAt || new Date().toISOString() }))
     );
-    await Promise.allSettled(unreadList.map((n) => inboxApi.markNotificationRead(n.id)));
+    try {
+      await inboxApi.markAllNotificationsRead();
+    } catch (err) {
+      setServerNotifications(previous);
+      setLoadError(t('غير متاح حاليًا', 'Currently unavailable'));
+    }
   }
 
   return (
@@ -190,7 +199,13 @@ export default function NotificationBell({ onNavigate, onOpenBooking }) {
             </div>
 
             <div className="notification-list">
-              {visible.length === 0 && (
+              {loadError && (
+                <div className="notification-empty" role="alert">
+                  <Bell />
+                  <p>{loadError}</p>
+                </div>
+              )}
+              {!loadError && visible.length === 0 && (
                 <div className="notification-empty">
                   <Bell />
                   <p>{loadingServer ? t('جاري التحميل…', 'Loading…') : t('لا توجد إشعارات', 'No notifications')}</p>

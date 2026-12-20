@@ -16,7 +16,7 @@
  * - GET   /api/v1/admin/media                             (API 159)
  */
 
-import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
+import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse, withAcceptLanguage } from './authApi';
 
 export type CmsKind =
   | 'home'
@@ -42,6 +42,16 @@ export interface CmsItem {
   [key: string]: unknown;
 }
 
+export interface AppContentItem {
+  id: number;
+  key?: string;
+  kind: string;
+  order?: number;
+  language?: 'ar' | 'en';
+  payload?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export interface MediaItem {
   id: number;
   name?: string;
@@ -63,7 +73,10 @@ const ALLOWED_FIELDS: Record<string, string[]> = {
 
 /**
  * Strip any unknown keys so every CmsPayload_* schema (additionalProperties: false) passes cleanly.
- * Also omit empty date strings so `format: "date"` never fails on `""`.
+ * Empty strings are omitted entirely: several fields are enums (category/audience/target/nights)
+ * or `format: "date"`, and sending `""` for them is outside the schema and fails with 400.
+ * Visible select defaults are written into form state by ContentEditorDrawer, so a field the
+ * editor sees as chosen is sent explicitly instead of relying on this omission.
  */
 export function sanitizeCmsPayload(kind: string, raw: Record<string, any> = {}): Record<string, any> {
   const allowed = ALLOWED_FIELDS[kind] || [];
@@ -71,8 +84,8 @@ export function sanitizeCmsPayload(kind: string, raw: Record<string, any> = {}):
   for (const k of allowed) {
     const val = raw[k];
     if (val === undefined || val === null) continue;
-    if ((k === 'startDate' || k === 'endDate') && String(val).trim() === '') continue;
-    out[k] = typeof val === 'string' ? val : val;
+    if (typeof val === 'string' && val.trim() === '') continue;
+    out[k] = val;
   }
   return out;
 }
@@ -230,7 +243,7 @@ export const appContentApi = {
     const qs = new URLSearchParams({ lang });
     const res = await fetch(
       `${getApiBaseUrl()}/api/v1/app/content/${encodeURIComponent(kind)}?${qs.toString()}`,
-      { method: 'GET' }
+      { method: 'GET', headers: withAcceptLanguage() }
     );
     const data = await parseEnvelope<{ items?: AppContentItem[] }>(
       res,

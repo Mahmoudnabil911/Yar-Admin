@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { DetailSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
@@ -12,6 +14,7 @@ const stateLabel = state => ({ pending: 'قيد المراجعة', approved: 'م
 
 export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const [booking, setBooking] = useState(null);
   const [receipts, setReceipts] = useState([]);
   const [refunds, setRefunds] = useState([]);
@@ -25,7 +28,38 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [refundReferences, setRefundReferences] = useState({});
+  const [proofUrls, setProofUrls] = useState({});
+  const [proofErrors, setProofErrors] = useState({});
+  const [proofLoading, setProofLoading] = useState({});
   const canRefund = can('payment.refund');
+
+  useEffect(() => () => {
+    Object.values(proofUrls).forEach(url => URL.revokeObjectURL(url));
+    // Revoke only on unmount; per-receipt replacement revokes eagerly below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // API 054: private proof image, fetched with auth as a blob.
+  const showProof = async receipt => {
+    if (proofUrls[receipt.id]) {
+      URL.revokeObjectURL(proofUrls[receipt.id]);
+      setProofUrls(current => ({ ...current, [receipt.id]: '' }));
+      return;
+    }
+    setProofLoading(current => ({ ...current, [receipt.id]: true }));
+    setProofErrors(current => ({ ...current, [receipt.id]: '' }));
+    try {
+      const blob = await financeApi.getReceiptProof(receipt.id);
+      setProofUrls(current => ({ ...current, [receipt.id]: URL.createObjectURL(blob) }));
+    } catch (error) {
+      setProofErrors(current => ({
+        ...current,
+        [receipt.id]: errorText(error, lang, 'إثبات الدفع غير متاح حاليًا'),
+      }));
+    } finally {
+      setProofLoading(current => ({ ...current, [receipt.id]: false }));
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,7 +74,7 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
       setReceipts(receiptRows);
       setRefunds(refundRows.filter(row => String(row.booking_id) === String(record.id)));
     } catch (error) {
-      setErrorMsg(error?.ar || error?.message || 'تعذر تحميل التفاصيل المالية.');
+      setErrorMsg(errorText(error, lang, 'تعذر تحميل التفاصيل المالية.'));
     } finally {
       setLoading(false);
     }
@@ -55,10 +89,10 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
       await action();
       await load();
       window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
-      toast('تم حفظ العملية المالية على الخادم.');
+      toast({ ar: 'تم حفظ العملية المالية على الخادم.', en: 'Financial transaction saved on the server.' });
       return true;
     } catch (error) {
-      setErrorMsg(error?.ar || error?.message || 'تعذر تنفيذ العملية المالية.');
+      setErrorMsg(errorText(error, lang, 'تعذر تنفيذ العملية المالية.'));
       return false;
     } finally {
       setBusy(false);
@@ -114,6 +148,19 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
             <strong>{money(receipt.amount_iqd)} · {receipt.method === 'bank' ? 'تحويل بنكي' : 'تحصيل مكتبي'}</strong>
             <span className={`status ${receipt.state === 'approved' ? 'issued' : receipt.state === 'pending' ? 'processing' : 'cancelled'}`} style={{ marginInlineStart: 8 }}>{stateLabel(receipt.state)}</span>
             <p className="ops-note">المرجع: {receipt.payment_reference || receipt.reference || '—'}{receipt.created_at ? ` · ${receipt.created_at}` : ''}</p>
+            <div style={{ margin: '8px 0' }}>
+              <button type="button" className="button secondary" disabled={proofLoading[receipt.id]} onClick={() => showProof(receipt)}>
+                {proofLoading[receipt.id] ? 'جاري تحميل الإثبات...' : proofUrls[receipt.id] ? 'إخفاء إثبات الدفع' : 'عرض إثبات الدفع'}
+              </button>
+              {proofErrors[receipt.id] && <p className="ops-note" role="alert">{proofErrors[receipt.id]}</p>}
+              {proofUrls[receipt.id] && (
+                <img
+                  src={proofUrls[receipt.id]}
+                  alt="إثبات الدفع"
+                  style={{ display: 'block', maxWidth: '100%', marginTop: 8, borderRadius: 8 }}
+                />
+              )}
+            </div>
             {receipt.state === 'pending' && (
               <div className="ops-form-grid">
                 <label className="ops-field wide"><span>ملاحظة المراجعة</span><input value={reviewNotes[receipt.id] || ''} onChange={e => setReviewNotes({ ...reviewNotes, [receipt.id]: e.target.value })} /></label>

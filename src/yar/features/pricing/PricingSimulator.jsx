@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { pricingEngine as E } from '../../services/models';
 import { Icon } from '../../components/ui/Icon';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { isAuthenticated } from '../../services/api/authApi';
 import { pricingApi } from '../../services/api/pricingApi';
-import { fxStorage } from '../../services/storage/fxStorage';
 
 const currencyLabels = { IQD: 'د.ع', USD: '$' };
 
@@ -16,6 +17,7 @@ function money(value, currency) {
 }
 
 export default function PricingSimulator({ rules, providers }) {
+  const { lang } = usePrefs();
   const [sim, setSim] = useState({
     cost: '100000',
     service: 'flight',
@@ -27,6 +29,11 @@ export default function PricingSimulator({ rules, providers }) {
 
   const hasAuth = isAuthenticated();
   const [serverPreview, setServerPreview] = useState(null);
+  const [serverPreviewError, setServerPreviewError] = useState('');
+  // Explicit selling base (USD) for the server pricing-preview. This is the
+  // selling price before conversion per the schema, NOT the supplier cost
+  // used by the local simulation above.
+  const [sellingBaseUsd, setSellingBaseUsd] = useState('');
 
   const availableProviders = useMemo(() => {
     return providers.filter(
@@ -57,37 +64,40 @@ export default function PricingSimulator({ rules, providers }) {
         providers
       );
     } catch (err) {
-      return { error: err.message || 'راجع تكلفة المزوّد والخدمة والعملة وتاريخ الاختبار.' };
+      return { error: errorText(err, lang, 'راجع تكلفة المزوّد والخدمة والعملة وتاريخ الاختبار.') };
     }
   }, [calculationRules, sim, effectiveProviderId, providers]);
 
-  // Call API 116 pricing-preview when authenticated
+  // Call API 116 pricing-preview only with an explicitly entered selling
+  // base in USD. The local simulation's supplier cost is never sent as
+  // selling_base_usd.
   useEffect(() => {
     if (!hasAuth) return;
-    const numCost = Number(sim.cost);
-    if (!Number.isFinite(numCost) || numCost <= 0) {
+    const base = Number(sellingBaseUsd);
+    if (sellingBaseUsd.trim() === '' || !Number.isFinite(base) || base < 0) {
       setServerPreview(null);
+      setServerPreviewError('');
       return;
     }
     const timer = setTimeout(() => {
-      const fxRate = fxStorage.todayRate()?.rate || fxStorage.latest()?.rate || null;
-      if (sim.currency !== 'USD' && !fxRate) {
-        setServerPreview(null);
-        return;
-      }
-      const usdBase = sim.currency === 'USD' ? numCost : Math.round((numCost / fxRate) * 100) / 100;
       const supplierId = effectiveProviderId !== 'all' && /^\d+$/.test(effectiveProviderId) ? Number(effectiveProviderId) : undefined;
       pricingApi
         .previewPrice({
           service_type: sim.service,
-          selling_base_usd: usdBase,
+          selling_base_usd: base,
           ...(supplierId ? { supplier_id: supplierId } : {}),
         })
-        .then(data => setServerPreview(data))
-        .catch(() => setServerPreview(null));
+        .then(data => {
+          setServerPreview(data);
+          setServerPreviewError('');
+        })
+        .catch(err => {
+          setServerPreview(null);
+          setServerPreviewError(errorText(err, lang, 'تعذرت معاينة السعر من الخادم.'));
+        });
     }, 350);
     return () => clearTimeout(timer);
-  }, [hasAuth, sim.cost, sim.currency, sim.service, effectiveProviderId]);
+  }, [hasAuth, sellingBaseUsd, sim.service, effectiveProviderId]);
 
   const handleServiceChange = e => {
     const nextService = e.target.value;
@@ -115,14 +125,14 @@ export default function PricingSimulator({ rules, providers }) {
           <Icon name="receipt" />
         </span>
         <div>
-          <h2 id="pr-simulator-title">جرّب السعر</h2>
-          <p>النتيجة تعتمد على القواعد المحفوظة</p>
+          <h2 id="pr-simulator-title">جرّب السعر · محاكاة محلية</h2>
+          <p>حساب محلي في هذا المتصفح على القواعد المحمّلة؛ ليست نتيجة من الخادم ولا قواعد حية.</p>
         </div>
       </div>
 
       <div className="pr-sim-grid">
         <label className="pr-field pr-wide" htmlFor="pr-sim-cost">
-          <span>تكلفة المزوّد</span>
+          <span>تكلفة المزوّد (للمحاكاة المحلية فقط)</span>
           <div className="pr-cost-input">
             <NumberInput
               id="pr-sim-cost"
@@ -171,10 +181,16 @@ export default function PricingSimulator({ rules, providers }) {
           </select>
         </label>
 
+        {hasAuth && sim.service === 'flight' && (
+          <p className="pr-date-note pr-wide" role="note">
+            قواعد الخادم لا تدعم تضييق الطيران بمسار أو شركة أو مقصورة، لذلك لا تظهر هذه الحقول هنا؛ المحاكاة المحلية على كل الطيران.
+          </p>
+        )}
+
         {!hasAuth && sim.service === 'flight' && (
           <div className="pr-form-grid pr-wide">
             <p className="pr-date-note pr-wide">
-              نطاق الطيران اختياري. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن شركات الطيران عبر API.
+              نطاق الطيران اختياري في المحاكاة المحلية فقط. الحقل الفارغ يشمل جميع القيم؛ المسار اتجاهي، ولا يُستعلم عن شركات الطيران عبر API.
             </p>
             <label className="pr-field" htmlFor="pr-sim-routeFrom">
               <span>مدينة المغادرة</span>
@@ -331,13 +347,7 @@ export default function PricingSimulator({ rules, providers }) {
                   <bdi>{money(result.final, sim.currency)}</bdi>
                 </strong>
               </div>
-              <small>
-                {hasAuth
-                  ? serverPreview
-                    ? 'محسوبة وفق قواعد الخادم الحية'
-                    : 'محسوبة وفق قواعد الخادم الحية'
-                  : 'قيمة توضيحية للمحاكاة المحلية'}
-              </small>
+              <small>قيمة توضيحية من المحاكاة المحلية في هذا المتصفح؛ ليست نتيجة من الخادم.</small>
             </div>
 
             {result.belowCost && (
@@ -359,8 +369,62 @@ export default function PricingSimulator({ rules, providers }) {
         ) : null}
       </div>
 
+      {hasAuth && (
+        <div className="pr-server-preview">
+          <h3>معاينة الخادم · pricing-preview</h3>
+          <label className="pr-field pr-wide" htmlFor="pr-sim-selling-base">
+            <span>سعر البيع الأساسي بالدولار قبل التحويل · selling_base_usd</span>
+            <NumberInput
+              id="pr-sim-selling-base"
+              min={0}
+              value={sellingBaseUsd}
+              onChange={e => setSellingBaseUsd(e.target.value)}
+              placeholder="0.00"
+            />
+          </label>
+          <small>
+            هذا سعر بيع أساسي بالدولار كما تعرّفه سكيما الخادم، وليس تكلفة المزوّد المستخدمة في المحاكاة المحلية أعلاه؛
+            لا يُرسل للخادم إلا الرقم الذي تكتبه هنا صراحة، مع الخدمة والمزوّد المختارين.
+          </small>
+          {serverPreviewError && (
+            <div className="pr-error" role="alert">
+              {serverPreviewError}
+            </div>
+          )}
+          {serverPreview && (
+            <div className="pr-breakdown" aria-live="polite">
+              {Number.isFinite(Number(serverPreview.amount_iqd)) && (
+                <div className="pr-breakdown-line total">
+                  <span>نتيجة معاينة الخادم</span>
+                  <strong>
+                    <bdi>{money(Number(serverPreview.amount_iqd), serverPreview.currency || 'IQD')}</bdi>
+                  </strong>
+                </div>
+              )}
+              {(typeof serverPreview.fx_rate === 'number' || typeof serverPreview.fx_rate === 'string') && (
+                <div className="pr-breakdown-line">
+                  <span>سعر الصرف المستخدم عند الخادم</span>
+                  <strong>
+                    <bdi>{serverPreview.fx_rate}</bdi>
+                  </strong>
+                </div>
+              )}
+              {typeof serverPreview.fx_date === 'string' && serverPreview.fx_date && (
+                <div className="pr-breakdown-line">
+                  <span>تاريخ سعر الصرف عند الخادم</span>
+                  <strong>
+                    <bdi>{serverPreview.fx_date}</bdi>
+                  </strong>
+                </div>
+              )}
+              {serverPreview.preview_only === true && <small>معاينة فقط من الخادم؛ لم يُحفظ أي سعر.</small>}
+            </div>
+          )}
+        </div>
+      )}
+
       <p className="pr-sim-footnote">
-        تُستثنى القواعد التي تحتاج مراجعة من الحساب. لا يوجد تحويل عملات؛ تُستخدم قواعد العملة المختارة فقط، دون مزامنة مع
+        في المحاكاة المحلية تُستثنى القواعد التي تحتاج مراجعة من الحساب، ولا يوجد تحويل عملات؛ تُستخدم قواعد العملة المختارة فقط، دون مزامنة مع
         أسعار المزوّد أو تطبيق المسافرين.
       </p>
     </aside>

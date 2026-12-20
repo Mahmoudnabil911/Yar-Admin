@@ -13,7 +13,7 @@
     singular: 'باقة',
     addLabel: 'إضافة باقة',
     icon: 'bag',
-    description: 'حدّد عدد أيام البرنامج والوجهات وخيارات الفنادق لكل باقة. تُحفظ التعديلات محليًا للمعاينة؛ والبيانات والأسعار المعروضة أمثلة لا تمثل عروضًا مؤكدة.',
+    description: 'حدّد عدد أيام البرنامج والوجهات وخيارات الفنادق لكل باقة. البيانات تأتي من الخادم فقط.',
     searchPlaceholder: 'ابحث باسم الباقة أو الوجهات أو الفندق…',
     columns: [
       { key: 'name', label: 'الباقة' },
@@ -60,40 +60,6 @@
       { key: 'inclusions', label: 'ما يشمله السعر', type: 'textarea', placeholder: 'أضف الخدمات المشمولة بعد التأكد منها' },
       { key: 'exclusions', label: 'ما لا يشمله السعر', type: 'textarea', placeholder: 'أضف الخدمات والتكاليف غير المشمولة' },
       { key: 'photos', label: 'صور الباقة', type: 'photos' }
-    ],
-    seed: [
-      {
-        id: 'package-mashhad',
-        name: 'باقة مشهد',
-        destinations: 'مشهد',
-        departureSchedule: 'يوميًا',
-        description: 'باقة مشهد مع مغادرة يومية وإقامة لمدة 5 أو 7 ليالٍ في فندق لوتوس أو كيانا أو قصر بين الملل. تشمل الطيران ذهابًا وعودة، والإقامة مع الفطور، والاستقبال والتوديع بسيارة خاصة، وجولتين خاصتين: جولة إلى طرقبة أو شانديز وجولة داخل مشهد.',
-        priceBasis: 'الأسعار بالدولار الأمريكي للشخص الواحد عند حجز شخصين، وفق الفندق والمدة المحددين.',
-        hotelOptions: [
-          { optionId: 'lotus', hotelName: 'لوتوس', stars: '4', price5USD: 275, price7USD: 300, address: 'شارع الإمام الرضا 10', description: '4 نجوم · سويتات · صور توضيحية للفندق ضمن برنامج مشهد.', photos: [hotelPhotos[0], hotelPhotos[1]] },
-          { optionId: 'kiana', hotelName: 'كيانا', stars: '', price5USD: 285, price7USD: 310, address: 'شارع الإمام الرضا 2', description: 'خيار إقامة ضمن برنامج مشهد؛ صور الفندق توضيحية.', photos: [hotelPhotos[1], hotelPhotos[2]] },
-          { optionId: 'qasr', hotelName: 'قصر بين الملل', stars: '5', price5USD: 315, price7USD: 350, address: 'شارع الإمام الرضا 12', description: '5 نجوم · صور توضيحية للفندق ضمن برنامج مشهد.', photos: [hotelPhotos[2], hotelPhotos[0]] }
-        ],
-        durationNotes: 'يمكن تدوين طلب مدة أخرى أو ترتيب خاص لمراجعته.',
-        inclusions: 'طيران ذهاب وعودة\nالإقامة\nالفطور\nاستقبال وتوديع بسيارة خاصة\nجولتان خاصتان: جولة إلى طرقبة أو شانديز، وجولة داخل مشهد',
-        exclusions: '',
-        photos: [],
-        status: 'published'
-      },
-      {
-        id: 'package-tehran-north',
-        name: 'باقة طهران وشمال إيران',
-        destinations: 'طهران، شمال إيران',
-        departureSchedule: 'يوميًا',
-        description: 'مسودة برنامج يجمع طهران وشمال إيران؛ خيارات الفنادق والأسعار بانتظار الإضافة.',
-        priceBasis: 'تُضاف الأسعار بالدولار الأمريكي للشخص الواحد عند حجز شخصين بعد تحديد الفنادق والبرنامج.',
-        hotelOptions: [],
-        durationNotes: 'تُحدد المدة وتوزيع الإقامة بين المدن حسب البرنامج المطلوب.',
-        inclusions: '',
-        exclusions: '',
-        photos: [],
-        status: 'draft'
-      }
     ],
     validate(record) {
       if (!String(record.destinations || '').trim()) return 'أدخل اسم المدينة أو المدن المشمولة بالباقة.';

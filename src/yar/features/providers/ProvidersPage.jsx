@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Icon } from '../../components/ui/Icon';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { suppliersApi } from '../../services/api/suppliersApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { AddSupplierModal } from '../suppliers/AddSupplierModal';
 import { can } from '../../auth/access';
 import { TableSkeleton } from '../../components/ui/Skeleton';
@@ -18,6 +19,7 @@ const serviceLabels = {
 
 export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -39,12 +41,12 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
         const fallback = await suppliersApi.getSuppliers();
         setSuppliers(fallback.items || []);
       } catch (err2) {
-        setError(getApiErrorMessage(err2, undefined, 'تعذر تحميل قائمة المزوّدين من الخادم.'));
+        setError(errorText(err2, lang, 'تعذر تحميل قائمة المزوّدين من الخادم.'));
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     loadSuppliers();
@@ -200,11 +202,11 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
                         )}
                       </td>
                       <td>
-                        <code>{s.code || `SUP_${s.id}`}</code>
+                        <code>{s.code || '—'}</code>
                       </td>
                       <td>
                         <span className="ops-badge" style={{ fontSize: 11 }}>
-                          {serviceLabels[s.service_type] || s.service_type || 'طيران'}
+                          {serviceLabels[s.service_type] || s.service_type || 'غير محدد'}
                         </span>
                       </td>
                       <td>
@@ -218,7 +220,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
                       </td>
                       <td>
                         <div style={{ fontSize: 12 }}>
-                          {s.integration === 'api' ? 'واجهة API' : 'يدوي (Manual)'}
+                          {s.integration === 'api' ? 'واجهة API' : s.integration === 'manual' ? 'يدوي (Manual)' : s.integration || 'غير محدد'}
                         </div>
                         {s.channel && (
                           <small style={{ color: 'var(--muted)' }}>قناة: {s.channel}</small>
@@ -229,7 +231,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
                           className={`ops-badge ${s.environment === 'production' ? 'success' : 'neutral'}`}
                           style={{ fontSize: 11 }}
                         >
-                          {s.environment === 'production' ? 'إنتاج' : 'تجريبي'}
+                          {s.environment === 'production' ? 'إنتاج' : s.environment === 'test' ? 'اختبار' : s.environment || 'غير محدد'}
                         </span>
                       </td>
                       <td>
@@ -261,7 +263,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
                       <p style={{ fontWeight: 600, marginBottom: 4 }}>
                         لا يوجد مزوّدو خدمة مسجلون مطابقون للبحث.
                       </p>
-                      <small>No suppliers found matching current criteria.</small>
+
                     </td>
                   </tr>
                 )}

@@ -4,7 +4,8 @@ import {Button} from '@/components/ui/button';
 import {ArrowUpRight,Phone,Sun,Moon,Menu,X,Plane,Compass,Layers,Headphones,Search,LogIn} from 'lucide-react';
 import hero from '@/assets/yar-aviation.jpg';
 import content from './content.json';
-import {usePublicPrefs} from './preferences';
+// @ts-expect-error -- plain JS module from the YAR app
+import {usePrefs,prefs,useT} from '@/yar/i18n/prefs.js';
 import './public.css';
 import YarLogo from '@/components/YarLogo';
 import ContactPage from './ContactPage';
@@ -16,7 +17,7 @@ const links=['/about','/contact','/support'] as const;
 const policies=['/privacy-policy','/terms','/refund-policy','/cookie-policy','/data-deletion'] as const;
 export function publicHead(page:string){const title=page==='home'?'YAR | Staff Sign In':page==='register'?'YAR | Create Account':`YAR | ${labels['/'+page]?.[1]||page}`;const description=page==='home'||page==='login'?'Sign in to the YAR travel and tourism operations workspace using your Iraqi mobile number.':page==='register'?'Create an account on the YAR travel operations platform.':`${labels['/'+page]?.[1]||page} for YAR travel and tourism services, with Arabic and English information and support.`;return{meta:[{title},{name:'description',content:description},{property:'og:title',content:title},{property:'og:description',content:description},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary_large_image'}]};}
 export default function PublicSite({page='home'}:{page?:string}){
- const {lang,theme,changeLanguage,changeTheme,t}=usePublicPrefs();const[menu,setMenu]=useState(false),[query,setQuery]=useState('');
+ const {lang,theme}=usePrefs();const t=useT();const changeLanguage=()=>prefs.set({lang:lang==='ar'?'en':'ar'});const changeTheme=()=>prefs.set({theme:theme==='dark'?'light':'dark'});const[menu,setMenu]=useState(false),[query,setQuery]=useState('');
  const [remoteFaq,setRemoteFaq]=useState<{q:string;a:string}[]|null>(null);
  const [faqLoading,setFaqLoading]=useState(false);
  useEffect(()=>{

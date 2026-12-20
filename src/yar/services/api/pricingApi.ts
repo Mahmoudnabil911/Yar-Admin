@@ -44,6 +44,20 @@ export interface PricingPreviewPayload {
   coupon_code?: string;
 }
 
+// API 191/192 schema fields only (additionalProperties: false).
+function sanitizeRulePayload(
+  payload: Partial<CreateCommercialRulePayload>,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const key of [
+    'name', 'kind', 'service_type', 'supplier_id', 'date_from', 'date_to',
+    'percent', 'fixed_iqd', 'priority', 'active',
+  ] as const) {
+    if (payload[key] !== undefined) body[key] = payload[key];
+  }
+  return body;
+}
+
 async function parseEnvelope<T>(res: Response, fallbackMsg: string): Promise<T> {
   return parseApiResponse<T>(res, fallbackMsg);
 }
@@ -74,7 +88,7 @@ export const pricingApi = {
     const res = await fetchWithAuth(`${getApiBaseUrl()}/api/v1/admin/commercial-rules`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizeRulePayload(payload)),
     });
     const data = await parseEnvelope<{ id?: number } | number>(
       res,
@@ -97,7 +111,7 @@ export const pricingApi = {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(sanitizeRulePayload(payload)),
       }
     );
     return parseEnvelope<{ id: number }>(res, 'تعذر تعديل قاعدة التسعير على الخادم.');
@@ -108,10 +122,16 @@ export const pricingApi = {
    * POST /api/v1/admin/pricing-preview
    */
   async previewPrice(payload: PricingPreviewPayload): Promise<Record<string, unknown>> {
+    const body: Record<string, unknown> = {
+      service_type: payload.service_type,
+      selling_base_usd: payload.selling_base_usd,
+    };
+    if (payload.supplier_id != null) body.supplier_id = payload.supplier_id;
+    if (payload.coupon_code) body.coupon_code = payload.coupon_code;
     const res = await fetchWithAuth(`${getApiBaseUrl()}/api/v1/admin/pricing-preview`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
     return parseEnvelope<Record<string, unknown>>(res, 'تعذر معاينة السعر من الخادم.');
   },

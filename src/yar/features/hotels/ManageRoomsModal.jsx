@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { DetailSkeleton } from '../../components/ui/Skeleton';
 
 function toDateInputValue(date) {
@@ -32,6 +33,7 @@ export function ManageRoomsModal({
 }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const { lang } = usePrefs();
 
   const [rooms, setRooms] = useState([]);
   const [rates, setRates] = useState([]);
@@ -50,7 +52,7 @@ export function ManageRoomsModal({
   // Add Rate form state
   const [addingRateForRoomId, setAddingRateForRoomId] = useState(null);
   const [rateName, setRateName] = useState('');
-  const [rateMealPlan, setRateMealPlan] = useState('BB');
+  const [rateMealPlan, setRateMealPlan] = useState('bb');
   const [ratePriceUsd, setRatePriceUsd] = useState('');
   const [rateSupplierCostUsd, setRateSupplierCostUsd] = useState('');
   const [rateDateFrom, setRateDateFrom] = useState(defaultRateDateFrom);
@@ -70,7 +72,7 @@ export function ManageRoomsModal({
       setRooms(hotelRooms);
       setRates(ratesRes.items || []);
     } catch (err) {
-      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل تحميل بيانات الغرف والأسعار.'));
+      setErrorMsg(errorText(err, lang, 'فشل تحميل بيانات الغرف والأسعار.'));
     } finally {
       setIsLoading(false);
     }
@@ -88,7 +90,22 @@ export function ManageRoomsModal({
 
   const handleCreateRoom = async e => {
     e.preventDefault();
-    if (!roomName.trim()) return;
+    if (!roomName.trim()) {
+      setErrorMsg('يرجى كتابة اسم الغرفة.');
+      return;
+    }
+    // Occupancy and unit count must be entered explicitly; no invented
+    // defaults (2 guests / 10 units) are written to the server.
+    const occupancy = roomOccupancy === '' ? NaN : Number(roomOccupancy);
+    if (!Number.isInteger(occupancy) || occupancy < 1) {
+      setErrorMsg('أدخل سعة الغرفة (عدد البالغين، رقم صحيح من 1 فأكثر) قبل الحفظ.');
+      return;
+    }
+    const unitsTotal = roomUnits === '' ? NaN : Number(roomUnits);
+    if (!Number.isInteger(unitsTotal) || unitsTotal < 1) {
+      setErrorMsg('أدخل إجمالي عدد وحدات الغرفة (رقم صحيح من 1 فأكثر) قبل الحفظ.');
+      return;
+    }
     setIsSubmittingRoom(true);
     setErrorMsg('');
 
@@ -96,20 +113,24 @@ export function ManageRoomsModal({
       const newRoom = await catalogAdminApi.createRoom({
         hotel_id: hotel.id,
         name: roomName.trim(),
-        view_type: roomView,
-        beds: roomBeds,
-        occupancy: Number(roomOccupancy) || 2,
-        units_total: Number(roomUnits) || 10,
+        ...(roomView.trim() ? { view_type: roomView.trim() } : {}),
+        ...(roomBeds.trim() ? { beds: roomBeds.trim() } : {}),
+        occupancy,
+        units_total: unitsTotal,
         active: true,
       });
 
-      toast(`تمت إضافة الغرفة «${newRoom.name}» بنجاح.`);
+      toast({ ar: `تمت إضافة الغرفة «${newRoom.name}» بنجاح.`, en: `Room “${newRoom.name}” added successfully.` });
       setRoomName('');
+      setRoomView('');
+      setRoomBeds('');
+      setRoomOccupancy('');
+      setRoomUnits('');
       setIsAddingRoom(false);
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل إضافة الغرفة على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'فشل إضافة الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRoom(false);
     }
@@ -117,7 +138,19 @@ export function ManageRoomsModal({
 
   const handleCreateRate = async (e, roomId) => {
     e.preventDefault();
-    if (!rateName.trim() || Number(ratePriceUsd) <= 0) return;
+    if (!rateName.trim()) {
+      setErrorMsg('يرجى كتابة اسم خطة السعر.');
+      return;
+    }
+    if (ratePriceUsd === '' || !(Number(ratePriceUsd) > 0)) {
+      setErrorMsg('أدخل سعر بيع الغرفة بالدولار (أكبر من صفر) قبل الحفظ.');
+      return;
+    }
+    // Supplier cost is an explicit required field, never a silent zero.
+    if (rateSupplierCostUsd === '' || !(Number(rateSupplierCostUsd) > 0)) {
+      setErrorMsg('أدخل تكلفة المورّد لخطة السعر بالدولار (أكبر من صفر) قبل الحفظ.');
+      return;
+    }
     if (!rateDateFrom || !rateDateTo) {
       setErrorMsg('حدد تاريخ بداية ونهاية صلاحية خطة السعر.');
       return;
@@ -135,21 +168,39 @@ export function ManageRoomsModal({
         name: rateName.trim(),
         date_from: rateDateFrom,
         date_to: rateDateTo,
-        meal_plan: rateMealPlan,
+        // Schema enum is lowercase (ro/bb/hb/fb/ai); labels stay as shown.
+        meal_plan: String(rateMealPlan).toLowerCase(),
         price_usd: Number(ratePriceUsd),
-        supplier_cost_usd: Number(rateSupplierCostUsd) || 0,
+        supplier_cost_usd: Number(rateSupplierCostUsd),
         active: true,
       });
 
-      toast(`تمت إضافة سعر «${newRate.name}» بنجاح.`);
+      toast({ ar: `تمت إضافة سعر «${newRate.name}» بنجاح.`, en: `Rate “${newRate.name}” added successfully.` });
       setRateName('');
+      setRatePriceUsd('');
+      setRateSupplierCostUsd('');
       setAddingRateForRoomId(null);
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(err?.ar || (err instanceof Error ? err.message : 'فشل إضافة سعر الغرفة على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'فشل إضافة سعر الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRate(false);
+    }
+  };
+
+  // API 162: attach a photo/video to a room.
+  const handleRoomMediaUpload = async (room, e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      await catalogAdminApi.uploadRoomMedia(room.id, file, file.name);
+      toast({ ar: `رُفعت وسائط ${room.name} إلى الخادم.`, en: `${room.name} media uploaded to the server.` });
+      await loadData();
+      onUpdated?.();
+    } catch (err) {
+      setErrorMsg(errorText(err, lang, 'تعذر رفع وسائط الغرفة.'));
     }
   };
 
@@ -157,11 +208,11 @@ export function ManageRoomsModal({
     try {
       const nextActive = !room.active;
       await catalogAdminApi.updateRoom(room.id, { active: nextActive });
-      toast(nextActive ? `تم تفعيل ${room.name}.` : `تم تعطيل ${room.name}.`);
+      toast(nextActive ? { ar: `تم تفعيل ${room.name}.`, en: `${room.name} enabled.` } : { ar: `تم تعطيل ${room.name}.`, en: `${room.name} disabled.` });
       await loadData();
       onUpdated?.();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تغيير حالة الغرفة.'));
+      toast(errorText(err, lang, 'تعذر تغيير حالة الغرفة.'));
     }
   };
 
@@ -169,20 +220,20 @@ export function ManageRoomsModal({
     try {
       const nextActive = !rate.active;
       await catalogAdminApi.updateRoomRate(rate.id, { active: nextActive });
-      toast(nextActive ? `تم تفعيل خطة السعر.` : `تم تعطيل خطة السعر.`);
+      toast(nextActive ? { ar: 'تم تفعيل خطة السعر.', en: 'Rate plan enabled.' } : { ar: 'تم تعطيل خطة السعر.', en: 'Rate plan disabled.' });
       await loadData();
       onUpdated?.();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تغيير حالة السعر.'));
+      toast(errorText(err, lang, 'تعذر تغيير حالة السعر.'));
     }
   };
 
   const mealPlanLabels = {
-    RO: 'إقامة فقط (بدون وجبات)',
-    BB: 'شامل الإفطار (BB)',
-    HB: 'نصف إقامة (إفطار وعشاء)',
-    FB: 'إقامة كاملة (3 وجبات)',
-    AI: 'شامل كلياً (All Inclusive)',
+    ro: 'إقامة فقط (بدون وجبات)',
+    bb: 'شامل الإفطار (BB)',
+    hb: 'نصف إقامة (إفطار وعشاء)',
+    fb: 'إقامة كاملة (3 وجبات)',
+    ai: 'شامل كلياً (All Inclusive)',
   };
 
   return (
@@ -252,7 +303,7 @@ export function ManageRoomsModal({
               </label>
 
               <label className="ops-field">
-                <span>السعة (بالغين)</span>
+                <span>السعة (بالغين)<span className="required-mark">*</span></span>
                 <NumberInput
                   allowDecimals={false}
                   min={1}
@@ -260,11 +311,12 @@ export function ManageRoomsModal({
                   value={roomOccupancy}
                   onChange={e => setRoomOccupancy(e.target.value)}
                   placeholder="مثال: 2"
+                  required
                 />
               </label>
 
               <label className="ops-field">
-                <span>إجمالي الغرف المتاحة</span>
+                <span>إجمالي الغرف المتاحة<span className="required-mark">*</span></span>
                 <NumberInput
                   allowDecimals={false}
                   min={1}
@@ -272,6 +324,7 @@ export function ManageRoomsModal({
                   value={roomUnits}
                   onChange={e => setRoomUnits(e.target.value)}
                   placeholder="مثال: 10"
+                  required
                 />
               </label>
 
@@ -346,8 +399,8 @@ export function ManageRoomsModal({
                       <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
                         {room.view_type && <span>{room.view_type} · </span>}
                         {room.beds && <span>{room.beds} · </span>}
-                        <span>سعة: {room.occupancy || 2} أفراد · </span>
-                        <span>إجمالي الوحدات: {room.units_total || 10}</span>
+                        <span>سعة: {room.occupancy != null ? `${room.occupancy} أفراد` : 'غير محددة'} · </span>
+                        <span>إجمالي الوحدات: {room.units_total != null ? room.units_total : 'غير محدد'}</span>
                       </div>
                     </div>
 
@@ -371,6 +424,15 @@ export function ManageRoomsModal({
                       >
                         {isAddingRate ? 'إلغاء' : '+ إضافة سعر'}
                       </button>
+                      <label className="button secondary" style={{ fontSize: 11, padding: '4px 8px', cursor: 'pointer' }}>
+                        رفع صورة
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                          style={{ display: 'none' }}
+                          onChange={e => handleRoomMediaUpload(room, e)}
+                        />
+                      </label>
                     </div>
                   </div>
 
@@ -396,11 +458,11 @@ export function ManageRoomsModal({
                             value={rateMealPlan}
                             onChange={e => setRateMealPlan(e.target.value)}
                           >
-                            <option value="BB">شامل الإفطار (BB)</option>
-                            <option value="RO">إقامة فقط (RO)</option>
-                            <option value="HB">نصف إقامة (HB)</option>
-                            <option value="FB">إقامة كاملة (FB)</option>
-                            <option value="AI">شامل كلياً (AI)</option>
+                            <option value="bb">شامل الإفطار (BB)</option>
+                            <option value="ro">إقامة فقط (RO)</option>
+                            <option value="hb">نصف إقامة (HB)</option>
+                            <option value="fb">إقامة كاملة (FB)</option>
+                            <option value="ai">شامل كلياً (AI)</option>
                           </select>
                         </label>
 
@@ -438,12 +500,13 @@ export function ManageRoomsModal({
                         </label>
 
                         <label className="ops-field">
-                          <span>تكلفة المورّد ($ دولار)</span>
+                          <span>تكلفة المورّد ($ دولار)<span className="required-mark">*</span></span>
                           <NumberInput
-                            min={0}
+                            min={0.01}
                             value={rateSupplierCostUsd}
                             onChange={e => setRateSupplierCostUsd(e.target.value)}
                             placeholder="مثال: 70"
+                            required
                           />
                         </label>
 
@@ -495,7 +558,7 @@ export function ManageRoomsModal({
                             <div>
                               <strong>{rate.name}</strong> ·{' '}
                               <span style={{ color: 'var(--muted)' }}>
-                                {mealPlanLabels[rate.meal_plan] || rate.meal_plan || 'إقامة فقط'}
+                                {mealPlanLabels[String(rate.meal_plan || '').toLowerCase()] || rate.meal_plan || 'إقامة فقط'}
                               </span>
                               {rate.date_from && rate.date_to && (
                                 <div style={{ color: 'var(--muted)', marginTop: 2 }}>

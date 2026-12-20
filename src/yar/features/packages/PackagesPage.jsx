@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import {
   MapPin,
   ChevronDown,
@@ -11,7 +13,6 @@ import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/Toast';
 import { isAuthenticated } from '../../services/api/authApi';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { getApiErrorMessage } from '../../services/api/authApi';
 import { CardsGridSkeleton } from '../../components/ui/Skeleton';
 import CatalogListView from '../catalog/CatalogListView';
 import CatalogEditor from '../catalog/CatalogEditor';
@@ -156,6 +157,7 @@ export function PackagesPage({
   onNavigate,
 }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const hasAuth = isAuthenticated();
 
   const [localEditId, setLocalEditId] = useState(null);
@@ -198,7 +200,7 @@ export function PackagesPage({
       setServiceOptions(optionsRes.items || []);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'تعذر تحميل بيانات الباقات السياحية من الخادم.';
+        errorText(err, lang, 'تعذر تحميل بيانات الباقات السياحية من الخادم.');
       setErrorMsg(msg);
     } finally {
       setIsLoading(false);
@@ -284,7 +286,7 @@ export function PackagesPage({
       );
       await fetchLivePackages();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشر.'));
+      toast(errorText(err, lang, 'تعذر تحديث حالة النشر.'));
     }
   };
 
@@ -292,10 +294,10 @@ export function PackagesPage({
     try {
       const nextActive = !pkg.active;
       await catalogAdminApi.updateService(pkg.id, { active: nextActive });
-      toast(nextActive ? `تم تفعيل باقة «${pkg.name}».` : `تم تعطيل باقة «${pkg.name}».`);
+      toast(nextActive ? { ar: `تم تفعيل باقة «${pkg.name}».`, en: `Package “${pkg.name}” enabled.` } : { ar: `تم تعطيل باقة «${pkg.name}».`, en: `Package “${pkg.name}” disabled.` });
       await fetchLivePackages();
     } catch (err) {
-      toast(getApiErrorMessage(err, undefined, 'تعذر تحديث حالة النشاط.'));
+      toast(errorText(err, lang, 'تعذر تحديث حالة النشاط.'));
     }
   };
 

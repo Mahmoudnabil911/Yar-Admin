@@ -75,50 +75,95 @@ export function translateString(value) {
 
 /** Programmatic helper for strings we render ourselves (toasts, errors). */
 export function tr(value, lang) {
+  if (typeof value !== 'string') return value;
   if (lang !== 'en') return value;
   return translateString(value) ?? value;
 }
 
+/**
+ * Resolve a value stored before render (toast / confirm dialog) in the
+ * language current at display time. Accepts an { ar, en } pair or a plain
+ * string (Arabic strings go through the dictionary in English).
+ */
+export function localized(value, lang) {
+  if (value && typeof value === 'object') {
+    return (lang === 'ar' ? value.ar : value.en) || value.ar || value.en || '';
+  }
+  return tr(value ?? '', lang);
+}
+
 const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
-const origText = new WeakMap();
-const origAttr = new WeakMap();
+// Hardening (phase 1): `data-no-translate` is respected on every path
+// (initial walk, added nodes, characterData, attributes); originals are
+// stored together with the exact translated output we produced, so a node
+// React later reuses for different content is never "restored" to stale
+// Arabic, and our own mutations are recognised and ignored.
+const origText = new WeakMap(); // node -> { orig, translated }
+const origAttr = new WeakMap(); // el -> { [attr]: { orig, translated } }
 let observer = null;
 let active = false;
 
+const DEV = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
+const warned = new Set();
+function warnMissing(value) {
+  if (!DEV) return;
+  const key = norm(value);
+  if (!key || !AR.test(key) || warned.has(key) || warned.size >= 200) return;
+  warned.add(key);
+  console.warn(`[i18n] No English translation for: ${key}`);
+}
+
+function isProtected(node) {
+  const el = node.nodeType === 3 ? node.parentElement : node;
+  if (!el) return true;
+  if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'TEXTAREA') return true;
+  return Boolean(el.closest?.('[data-no-translate]'));
+}
+
 function doText(node) {
+  if (isProtected(node)) return;
   const current = node.nodeValue;
+  const saved = origText.get(node);
+  if (saved && current === saved.translated) return; // our own mutation
   const t = translateString(current);
   if (t !== null && t !== current) {
-    origText.set(node, current);
+    origText.set(node, { orig: current, translated: t });
     node.nodeValue = t;
+  } else {
+    // React changed this node to content we do not translate: forget the
+    // old original so switching back cannot resurrect stale Arabic.
+    if (saved) origText.delete(node);
+    warnMissing(current);
   }
 }
 function doEl(el) {
+  if (isProtected(el)) return;
   for (const a of ATTRS) {
     const v = el.getAttribute?.(a);
     if (!v) continue;
+    const m = origAttr.get(el) || {};
+    if (m[a] && v === m[a].translated) continue; // our own mutation
     const t = translateString(v);
     if (t !== null && t !== v) {
-      const m = origAttr.get(el) || {};
-      m[a] = v;
+      m[a] = { orig: v, translated: t };
       origAttr.set(el, m);
       el.setAttribute(a, t);
+    } else if (m[a]) {
+      delete m[a];
+      if (Object.keys(m).length) origAttr.set(el, m); else origAttr.delete(el);
+      warnMissing(v);
     }
   }
 }
 function walk(root) {
   if (root.nodeType === 3) return doText(root);
-  if (root.nodeType !== 1) return;
-  if (root.closest?.('[data-no-translate]')) return;
+  if (root.nodeType !== 1 || isProtected(root)) return;
   doEl(root);
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let n;
   while ((n = w.nextNode())) {
-    if (n.nodeType === 3) {
-      const p = n.parentElement;
-      if (p && (p.tagName === 'SCRIPT' || p.tagName === 'STYLE' || p.tagName === 'TEXTAREA' || p.closest('[data-no-translate]'))) continue;
-      doText(n);
-    } else doEl(n);
+    if (n.nodeType === 3) doText(n);
+    else doEl(n);
   }
 }
 function restore(root) {
@@ -126,9 +171,15 @@ function restore(root) {
   let n;
   while ((n = w.nextNode())) {
     if (n.nodeType === 3) {
-      if (origText.has(n)) { n.nodeValue = origText.get(n); origText.delete(n); }
+      const saved = origText.get(n);
+      // Only restore nodes still showing exactly what we wrote; anything
+      // React changed since then keeps its current content.
+      if (saved && n.nodeValue === saved.translated) n.nodeValue = saved.orig;
+      if (saved) origText.delete(n);
     } else if (origAttr.has(n)) {
-      for (const [a, v] of Object.entries(origAttr.get(n))) n.setAttribute(a, v);
+      for (const [a, saved] of Object.entries(origAttr.get(n))) {
+        if (n.getAttribute(a) === saved.translated) n.setAttribute(a, saved.orig);
+      }
       origAttr.delete(n);
     }
   }
@@ -137,18 +188,22 @@ function restore(root) {
 export function setTranslation(lang) {
   if (typeof document === 'undefined') return;
   const root = document.body;
-  if (lang === 'en' && !active) {
-    active = true;
+  if (lang === 'en') {
+    // Re-walk even when already active: content rendered while the
+    // observer was off (or before it attached) must still be translated.
     walk(root);
-    observer = new MutationObserver(muts => {
-      for (const m of muts) {
-        if (m.type === 'characterData') doText(m.target);
-        else if (m.type === 'attributes') doEl(m.target);
-        else m.addedNodes.forEach(walk);
-      }
-    });
-    observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
-  } else if (lang !== 'en' && active) {
+    if (!active) {
+      active = true;
+      observer = new MutationObserver(muts => {
+        for (const m of muts) {
+          if (m.type === 'characterData') doText(m.target);
+          else if (m.type === 'attributes') doEl(m.target);
+          else m.addedNodes.forEach(walk);
+        }
+      });
+      observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    }
+  } else if (active) {
     active = false;
     observer?.disconnect();
     observer = null;

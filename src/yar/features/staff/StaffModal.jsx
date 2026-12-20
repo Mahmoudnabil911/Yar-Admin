@@ -1,74 +1,67 @@
-import { LEGACY_REVIEW_ROLES } from '../../auth/access';
+import { usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import React, { useState, useEffect } from 'react';
-import { staffModel as M } from '../../services/models';
 import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
 
+const emptyForm = {
+  id: '',
+  name: '',
+  role: 'booking_employee',
+  status: 'active',
+  phone: '',
+  email: '',
+  password: '',
+};
+
 export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
-  const [formData, setFormData] = useState({
-    id: '',
-    name: '',
-    role: 'bookings',
-    status: 'active',
-    permissions: M.presets.bookings.slice(),
-  });
+  const { lang } = usePrefs();
+  const [formData, setFormData] = useState(emptyForm);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const isEdit = Boolean(formData.id);
 
   useEffect(() => {
-    if (staffMember) {
-      setFormData({
-        id: staffMember.id || '',
-        name: staffMember.name || '',
-        role: staffMember.role || 'bookings',
-        status: staffMember.status || 'active',
-        permissions: (staffMember.permissions || []).slice(),
-      });
-      setError('');
-    } else {
-      setFormData({
-        id: '',
-        name: '',
-        role: 'bookings',
-        status: 'active',
-        permissions: M.presets.bookings.slice(),
-      });
-      setError('');
-    }
+    if (!isOpen) return;
+    setFormData(staffMember ? {
+      id: staffMember.id || '',
+      name: staffMember.name || '',
+      role: staffMember.role || 'booking_employee',
+      status: staffMember.active === false ? 'inactive' : 'active',
+      phone: '',
+      email: '',
+      password: '',
+    } : emptyForm);
+    setError('');
+    setSaving(false);
   }, [staffMember, isOpen]);
 
-  const handleRoleChange = e => {
-    const nextRole = e.target.value;
-    const preset = M.presets[nextRole] || [];
-    setFormData(prev => ({
-      ...prev,
-      role: nextRole,
-      permissions: preset.slice(),
-    }));
-  };
-
-  const handlePermissionToggle = permKey => {
-    setFormData(prev => {
-      const exists = prev.permissions.includes(permKey);
-      const nextPerms = exists
-        ? prev.permissions.filter(p => p !== permKey)
-        : [...prev.permissions, permKey];
-      return { ...prev, permissions: nextPerms };
-    });
-  };
-
-  const handleSubmit = e => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setError('أدخل اسم الموظف.');
       return;
     }
+    if (!isEdit && (!formData.phone.trim() || formData.password.length < 12)) {
+      setError('أدخل رقم هاتف الموظف وكلمة مرور من 12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا.');
+      return;
+    }
+    setSaving(true);
+    setError('');
     try {
-      onSave({
-        ...formData,
-        id: formData.id || `staff-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      await onSave({
+        id: formData.id,
+        name: formData.name.trim(),
+        role: formData.role,
+        active: formData.status === 'active',
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
       });
     } catch (err) {
-      setError(err.message || 'تعذر حفظ الموظف.');
+      setError(errorText(err, lang, 'تعذر حفظ الموظف على الخادم.'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -76,8 +69,8 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
     <Drawer
       isOpen={isOpen}
       onClose={onClose}
-      title={formData.id ? 'تعديل الموظف' : 'إضافة موظف'}
-      badgeText="إدارة محلية للمعاينة"
+      title={isEdit ? 'تعديل الموظف' : 'إضافة موظف'}
+      badgeText="الموظفون والصلاحيات · الخادم"
     >
       <form className="stf-form" onSubmit={handleSubmit}>
         {error && (
@@ -101,30 +94,67 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
 
           <label className="stf-field">
             الدور
-            <select value={formData.role} onChange={handleRoleChange}>
-              {LEGACY_REVIEW_ROLES.includes(formData.role) && (
-                <option value={formData.role} disabled>
-                  {M.roles[formData.role]} · يحتاج مراجعة
-                </option>
-              )}
+            <select
+              value={formData.role}
+              disabled={isEdit}
+              onChange={e => setFormData({ ...formData, role: e.target.value })}
+            >
               <option value="admin">مدير النظام (admin)</option>
-              <option value="bookings">موظف حجوزات (booking_employee)</option>
+              <option value="booking_employee">موظف حجوزات (booking_employee)</option>
             </select>
-            {LEGACY_REVIEW_ROLES.includes(formData.role) && (
-              <small className="stf-note" role="note">دور قديم غير مدعوم في النظام الجديد؛ لن يتمكن من الدخول حتى تختار أحد الدورين.</small>
-            )}
+            {isEdit && <small className="stf-note">تغيير الدور غير متاح حاليًا من الخادم.</small>}
           </label>
 
           <label className="stf-field">
             الحالة
             <select
               value={formData.status}
+              disabled={!isEdit}
               onChange={e => setFormData({ ...formData, status: e.target.value })}
             >
               <option value="active">نشط</option>
               <option value="inactive">موقوف</option>
             </select>
           </label>
+
+          {!isEdit && (
+            <>
+              <label className="stf-field">
+                <span>رقم الهاتف<span className="required-mark">*</span></span>
+                <input
+                  required
+                  dir="ltr"
+                  type="tel"
+                  autoComplete="off"
+                  value={formData.phone}
+                  onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                />
+              </label>
+              <label className="stf-field">
+                البريد الإلكتروني
+                <input
+                  dir="ltr"
+                  type="email"
+                  autoComplete="off"
+                  value={formData.email}
+                  onChange={e => setFormData({ ...formData, email: e.target.value })}
+                />
+              </label>
+              <label className="stf-field stf-wide">
+                <span>كلمة المرور<span className="required-mark">*</span></span>
+                <input
+                  required
+                  dir="ltr"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  value={formData.password}
+                  onChange={e => setFormData({ ...formData, password: e.target.value })}
+                />
+                <small className="stf-note">12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. قد يطلب الخادم التحقق عبر OTP بعد الإنشاء.</small>
+              </label>
+            </>
+          )}
         </div>
 
         <fieldset className="stf-permissions">
@@ -136,14 +166,14 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
           </p>
         </fieldset>
 
-        <p className="stf-note">لا يمكن إيقاف آخر مدير نظام نشط. حساب المالك ثابت ومحمي.</p>
+        <p className="stf-note">الحفظ يتم على الخادم مباشرة.</p>
 
         <div className="stf-form-actions">
-          <button className="button primary" type="submit">
+          <button className="button primary" type="submit" disabled={saving}>
             <Icon name="check" />
-            حفظ الموظف
+            {saving ? 'جاري الحفظ...' : 'حفظ الموظف'}
           </button>
-          <button className="button secondary" type="button" onClick={onClose}>
+          <button className="button secondary" type="button" onClick={onClose} disabled={saving}>
             إلغاء
           </button>
         </div>
@@ -151,4 +181,3 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
     </Drawer>
   );
 }
-

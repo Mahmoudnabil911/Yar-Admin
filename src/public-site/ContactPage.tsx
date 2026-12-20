@@ -8,6 +8,8 @@ import {normalizePhone} from '@/yar/accounts/phone';
 import PhoneField from '@/yar/accounts/PhoneField';
 import {INQUIRY_CATEGORIES} from '@/yar/inbox/service';
 import {inboxApi} from '@/yar/services/api/inboxApi';
+// @ts-expect-error -- plain JS module from the YAR app
+import {errorText} from '@/yar/i18n/errorText.js';
 const API_COUNTRY_CODES=new Set(['+964','+20','+971','+966','+962','+90','+44','+1']);
 const categories:Record<string,[string,string]>={general:['استفسار عام','General Inquiry'],bookings:['الحجوزات والطلبات','Bookings & Reservations'],flights:['الطيران','Flights'],hotels:['الفنادق والخدمات','Hotels & Services'],refund:['الإلغاء والاسترداد','Cancellation & Refund Inquiry'],technical:['مشكلة تقنية','Technical Support'],account:['الحسابات','Account Assistance'],other:['أخرى','Other']};
 export default function ContactPage({t}:{t:(ar:string,en:string)=>string}){
@@ -22,7 +24,7 @@ export default function ContactPage({t}:{t:(ar:string,en:string)=>string}){
   try{
    phoneE164=normalizePhone(form.phone,country);
   }catch(err:any){
-   setError(t(err?.ar||'أدخل رقم هاتف صحيحًا مع رمز الدولة.',err?.en||'Enter a valid mobile number with its country code.'));
+   setError(errorText(err,lang,{ar:'أدخل رقم هاتف صحيحًا مع رمز الدولة.',en:'Enter a valid mobile number with its country code.'}));
    return;
   }
   const fullName=form.fullName.trim();
@@ -54,9 +56,7 @@ export default function ContactPage({t}:{t:(ar:string,en:string)=>string}){
    });
    setReference(result.reference||(result.id?`YAR-SUP-${String(result.id).padStart(6,'0')}`:'—'));
   }catch(err:any){
-   const arMsg=err?.ar||err?.message||'تعذر إرسال طلبك حالياً. يرجى المحاولة مرة أخرى أو الاتصال بنا مباشرة.';
-   const enMsg=err?.en||err?.message||'Unable to submit your request right now. Please try again or call us directly.';
-   setError(t(arMsg,enMsg));
+   setError(errorText(err,lang,{ar:'تعذر إرسال طلبك حالياً. يرجى المحاولة مرة أخرى أو الاتصال بنا مباشرة.',en:'Unable to submit your request right now. Please try again or call us directly.'}));
   }finally{
    setBusy(false);
   }

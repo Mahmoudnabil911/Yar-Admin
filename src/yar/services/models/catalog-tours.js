@@ -3,15 +3,7 @@
 
   const cities = ['مشهد', 'طهران', 'شمال إيران', 'شيراز', 'أصفهان'];
   const text = value => String(value ?? '').trim();
-  const inclusions = 'النقل بسيارة خاصة حتى 3 أشخاص. تُنسق المواعيد ونقطة الانطلاق مع الفريق.';
-  const exclusions = 'الوجبات وتذاكر دخول المعالم.';
-  const priceBasis = 'بالدولار الأمريكي للمجموعة حتى 3 أشخاص؛ سعر تجريبي يحتاج تأكيد الفريق.';
-  const seed = [
-    { id: 'tour-mashhad', city: 'مشهد', name: 'اكتشف مدينة مشهد', duration: 4, priceUSD: 45, itinerary: 'محيط حرم الإمام الرضا · بازار رضا · وقت حر للتسوّق', photos: ['assets/content/mashhad.jpg'] },
-    { id: 'tour-tehran', city: 'طهران', name: 'معالم طهران', duration: 6, priceUSD: 65, itinerary: 'برج آزادي · قصر كلستان · البازار الكبير', photos: ['assets/content/tehran.jpg'] },
-    { id: 'tour-masuleh', city: 'شمال إيران', name: 'يوم في ماسوله', duration: 8, priceUSD: 85, itinerary: 'قرية ماسوله · الأزقة والأسواق المحلية · توقف للتصوير في الطبيعة', photos: ['assets/content/masuleh.jpg'] },
-    { id: 'tour-shiraz', city: 'شيراز', name: 'ألوان شيراز', duration: 5, priceUSD: 55, itinerary: 'مسجد نصير الملك · بازار وكيل · حديقة إرم', photos: ['assets/content/shiraz.jpg'] },
-  ].map(record => ({ ...record, inclusions, exclusions, priceBasis, capacity: 3, serviceProvider: 'provider-tours', status: 'published' }));
+  const priceBasis = 'بالدولار الأمريكي للمجموعة حتى 3 أشخاص؛ يؤكَّد السعر مع الفريق.';
 
   window.YAR_CATALOG_TYPES ??= {};
   window.YAR_CATALOG_TYPES.tours = {
@@ -19,7 +11,7 @@
     singular: 'جولة سياحية',
     addLabel: 'إضافة جولة سياحية',
     icon: 'map',
-    description: 'نظّم الجولات ومدتها ومسارها والخدمات المشمولة وصورها وسعر المجموعة. جميع البيانات للمعاينة المحلية فقط.',
+    description: 'نظّم الجولات ومدتها ومسارها والخدمات المشمولة وصورها وسعر المجموعة. البيانات تأتي من الخادم فقط.',
     searchPlaceholder: 'ابحث باسم الجولة أو المدينة أو معالم المسار…',
     columns: [
       { key: 'name', label: 'الجولة' },
@@ -37,7 +29,7 @@
       { key: 'itinerary', label: 'المسار والمعالم', type: 'textarea', required: true, placeholder: 'المعالم والتوقفات بالترتيب' },
       { key: 'inclusions', label: 'ما يشمله السعر', type: 'textarea', placeholder: 'النقل والخدمات المشمولة' },
       { key: 'exclusions', label: 'ما لا يشمله السعر', type: 'textarea', placeholder: 'الوجبات وتذاكر الدخول أو اكتب «لا توجد استثناءات»' },
-      { key: 'photos', label: 'صور الجولة', type: 'photos', placeholder: 'رابط صورة في كل سطر أو مسار صورة من المكتبة المحلية' },
+      { key: 'photos', label: 'صور الجولة', type: 'photos', placeholder: 'رابط صورة في كل سطر' },
       { key: 'priceUSD', label: 'سعر المجموعة بالدولار', type: 'number', required: true, min: 0.01, max: 100000, step: 0.01 },
       { key: 'priceBasis', label: 'أساس احتساب السعر', type: 'textarea', required: true, placeholder: 'مثال: للمجموعة حتى 3 أشخاص، مع تأكيد التوفر والسعر النهائي.' },
       { key: 'capacity', label: 'الحد الأقصى لأشخاص المجموعة', type: 'number', required: true, min: 1, max: 50, step: 1 },
@@ -49,7 +41,6 @@
         },
       },
     ],
-    seed,
     validate(record, allCatalogs = {}) {
       if (!text(record.name)) return 'اكتب اسم الجولة السياحية.';
       if (!text(record.city)) return 'اكتب اسم المدينة للجولة.';

@@ -13,57 +13,6 @@
   const before = (left, right) => left.date < right.date || left.date === right.date && left.sequence < right.sequence;
   const identity = session => session.userId ? 'user:' + session.userId : 'browser:' + (session.visitorId || session.id);
 
-  // An independent, closed set of fictitious journeys. No telemetry is collected.
-  function createDemo(baseData, anchorDate) {
-    const anchor = anchorDate || array(baseData?.sessions).map(s => s.date).filter(validDate).sort().at(-1);
-    if (!validDate(anchor)) throw new RangeError('حدّد تاريخًا صحيحًا لبيانات المعاينة.');
-    const campaigns = [{ id: 'campaign-mashhad', label: 'حملة مشهد · مثال' }, { id: 'campaign-family', label: 'رحلات العائلة · مثال' }, { id: 'campaign-north', label: 'اكتشف الشمال · مثال' }];
-    const offers = [{ id: 'offer-20', label: 'عرض السفر · خصم 20%', discountPercent: 20 }, { id: 'offer-10', label: 'عرض العائلة · خصم 10%', discountPercent: 10 }];
-    const destinations = [ ['مشهد', 'MHD'], ['طهران', 'IKA'], ['مشهد', 'MHD'], ['شيراز', 'SYZ'], ['شمال إيران', 'RAS'], ['مشهد', 'MHD'], ['أصفهان', 'IFN'] ];
-    const origins = [['بغداد', 'BGW'], ['النجف', 'NJF'], ['البصرة', 'BSR'], ['أربيل', 'EBL']];
-    const sessions = [], events = [];
-    const base = array(baseData?.sessions);
-    for (let i = 0; i < base.length; i++) {
-      const source = base[i];
-      if (!validDate(source.date) || !['ios', 'android'].includes(source.platform)) continue;
-      const service = Object.keys(serviceLabels)[i % 5];
-      const session = { id: 'behavior-' + (text(source.id) || i), date: source.date, platform: source.platform, service, visitorId: text(source.visitorId) || 'device-' + i, userId: text(source.userId) || null, ended: true };
-      sessions.push(session);
-      let sequence = 0;
-      const emit = (type, data = {}) => { const event = { id: session.id + '-event-' + (++sequence), sessionId: session.id, date: session.date, sequence, type, ...data }; events.push(event); return event; };
-      const currency = ['flight', 'hotel'].includes(service) ? 'IQD' : 'USD';
-      if (i % 3 !== 0 || i % 10 === 0) {
-        const campaignId = campaigns[i % 3].id;
-        emit('campaign_impression', { campaignId, currency });
-        if (i % 3 === 1 || i % 7 === 0 || i % 10 === 0) emit('campaign_click', { campaignId, currency, cost: currency === 'USD' ? 0.35 : 450 });
-        if (i % 10 === 0) { emit('campaign_impression', { campaignId: campaigns[1].id, currency }); emit('campaign_click', { campaignId: campaigns[1].id, currency, cost: currency === 'USD' ? 0.4 : 500 }); }
-      }
-      let clickedOffer = null;
-      if (i % 2 === 0) { const offer = offers[Math.floor(i / 2) % 2]; emit('offer_impression', { offerId: offer.id }); if (i % 3 !== 0) { emit('offer_click', { offerId: offer.id }); clickedOffer = offer; } }
-      const outcome = i % 12;
-      if (outcome === 0) continue;
-      const destination = destinations[i % destinations.length], origin = origins[i % origins.length];
-      const searchData = { origin: origin[0], originCode: origin[1], destination: destination[0], destinationCode: destination[1], travelDate: shift(anchor, 7 + i % 28), currency, resultCount: i % 11 === 0 ? 0 : 3 + i % 18 };
-      if (service === 'hotel') searchData.stayNights = [3, 5, 7, 10][Math.floor(i / 5) % 4];
-      if (service === 'package') searchData.packageDays = [5, 7, 9][Math.floor(i / 5) % 3];
-      let search = emit('search', searchData);
-      if (i % 4 === 0) search = emit('search', { ...searchData, resultCount: 4 + i % 12 });
-      if (outcome < 3 || !search.resultCount) continue;
-      const item = service === 'hotel' ? { itemId: 'hotel-' + destination[1] + '-' + i % 2, itemLabel: (i % 2 ? 'فندق أفق' : 'فندق حدائق يار') + ' · ' + destination[0] } : service === 'package' ? { itemId: 'package-' + destination[1], itemLabel: 'باقة ' + destination[0] } : { itemId: service + '-' + destination[1], itemLabel: serviceLabels[service] + ' · ' + destination[0] };
-      let view = emit('view', { searchId: search.id, ...item });
-      if (i % 5 === 0) view = emit('view', { searchId: search.id, ...item });
-      if (outcome < 6) continue;
-      const checkout = emit('checkout', { viewId: view.id });
-      if (outcome < 8) continue;
-      const request = emit('request', { checkoutId: checkout.id, requestId: 'request-behavior-' + i });
-      const baseAmount = currency === 'IQD' ? (service === 'hotel' ? 145000 * search.stayNights : 245000 + i % 4 * 30000) : (service === 'package' ? 275 + i % 3 * 35 : service === 'transfer' ? 30 + i % 3 * 15 : 85 + i % 3 * 10);
-      const amount = round(baseAmount * (1 - (clickedOffer?.discountPercent || 0) / 100), currency);
-      const status = outcome === 8 ? 'pending' : outcome === 11 ? 'cancelled' : 'confirmed';
-      emit('booking', { requestId: request.requestId, bookingId: 'booking-behavior-' + i, status, currency, amount, offerId: clickedOffer?.id || null, discountPercent: clickedOffer?.discountPercent || 0 });
-    }
-    return { sessions, events, campaigns, offers };
-  }
-
   function normalize(data) {
     const sessions = new Map(), events = new Map();
     for (const row of array(data?.sessions)) {
@@ -83,6 +32,7 @@
     }
     return { sessions: [...sessions.values()], events: [...events.values()].sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence || a.id.localeCompare(b.id)), campaigns: uniqueMetadata(data?.campaigns), offers: uniqueMetadata(data?.offers, 'offer') };
   }
+
 
   function report(dataset, filters = {}) {
     const normalized = normalize(dataset), platform = filters.platform || 'all', service = filters.service || 'all';
@@ -187,7 +137,7 @@
     return { period: { startDate, endDate, platform, service }, summary, destinations, routes, items, zeroResults, abandonment, travelDates, durations, campaigns, offers, conversionServices };
   }
 
-  const api = { createDemo, report, serviceLabels };
+  const api = { report, serviceLabels };
   globalThis.YARBehaviorData = api;
   if (typeof window !== 'undefined') window.YARBehaviorData = api;
 })();

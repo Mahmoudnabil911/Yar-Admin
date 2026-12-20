@@ -1,15 +1,17 @@
-import { uiLocale } from '../../i18n/prefs';
+import { uiLocale, usePrefs } from '../../i18n/prefs';
+import { errorText } from '../../i18n/errorText';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { operationsModel as M } from '../../services/models';
 import { useToast } from '../../components/ui/Toast';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { bookingsApi } from '../../services/api/bookingsApi';
-import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { inboxApi } from '../../services/api/inboxApi';
 import { DetailSkeleton } from '../../components/ui/Skeleton';
 
 export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   const toast = useToast();
+  const { lang } = usePrefs();
   const confirm = useConfirm();
 
   const [errorMsg, setErrorMsg] = useState('');
@@ -21,20 +23,28 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   const [remoteStaff, setRemoteStaff] = useState([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteVoucher, setRemoteVoucher] = useState(null);
+  const [opsForm, setOpsForm] = useState({
+    route_description: '',
+    provider_reference: '',
+    operational_note: '',
+    pickup_note: '',
+    dropoff_note: '',
+  });
+  const [opsSaving, setOpsSaving] = useState(false);
   const [voucherLoading, setVoucherLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
     setRemoteLoading(true);
-    Promise.allSettled([bookingsApi.getBooking(bookingId), bookingsApi.getTimeline(bookingId), bookingsApi.getNotes(bookingId), catalogAdminApi.getUsers()])
+    Promise.allSettled([bookingsApi.getBooking(bookingId), bookingsApi.getTimeline(bookingId), bookingsApi.getNotes(bookingId), inboxApi.getStaffOptions()])
       .then(([record, timeline, notes, staff]) => {
         if (!active) return;
         if (record.status === 'fulfilled') setRemoteRecord(record.value);
-        else setErrorMsg(record.reason?.ar || record.reason?.message || 'تعذر تحميل الحجز.');
+        else setErrorMsg(errorText(record.reason, lang, 'تعذر تحميل الحجز.'));
         if (timeline.status === 'fulfilled') setRemoteTimeline(timeline.value);
         if (notes.status === 'fulfilled') setRemoteNotes(notes.value);
-        if (staff.status === 'fulfilled') setRemoteStaff((staff.value.items || []).filter(user => ['admin', 'booking_employee'].includes(user.role) && user.active === true));
+        if (staff.status === 'fulfilled') setRemoteStaff((staff.value.items || []).map(user => ({ ...user, role: user.role || 'booking_employee' })));
       })
       .finally(() => { if (active) setRemoteLoading(false); });
     return () => { active = false; };
@@ -82,13 +92,40 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   // Eligible staff with bookings permission
   const eligibleStaff = remoteStaff;
 
+  // API 158 operational edit (route/provider reference/notes).
+  const handleSaveOperational = async e => {
+    e.preventDefault();
+    const payload = {};
+    if (opsForm.route_description.trim()) payload.route_description = opsForm.route_description.trim();
+    if (opsForm.provider_reference.trim()) payload.provider_reference = opsForm.provider_reference.trim();
+    const serviceDetails = {};
+    if (opsForm.operational_note.trim()) serviceDetails.operational_note = opsForm.operational_note.trim();
+    if (opsForm.pickup_note.trim()) serviceDetails.pickup_note = opsForm.pickup_note.trim();
+    if (opsForm.dropoff_note.trim()) serviceDetails.dropoff_note = opsForm.dropoff_note.trim();
+    if (Object.keys(serviceDetails).length) payload.service_details = serviceDetails;
+    if (!Object.keys(payload).length) {
+      toast({ ar: 'اكتب قيمة واحدة على الأقل قبل الحفظ.', en: 'Enter at least one value before saving.' });
+      return;
+    }
+    setOpsSaving(true);
+    try {
+      setRemoteRecord(await bookingsApi.updateBooking(booking.rawId, payload));
+      window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
+      toast({ ar: 'حُفظ التعديل التشغيلي على الخادم.', en: 'Operational details saved on the server.' });
+    } catch (err) {
+      toast(errorText(err, lang, 'تعذر حفظ التعديل التشغيلي.'), 'error');
+    } finally {
+      setOpsSaving(false);
+    }
+  };
+
   const handleReadVoucher = async () => {
     setVoucherLoading(true);
     setErrorMsg('');
     try {
       setRemoteVoucher(await bookingsApi.getVoucher(booking.rawId));
     } catch (err) {
-      setErrorMsg(err?.ar || err?.message || 'تعذر تحميل القسيمة.');
+      setErrorMsg(errorText(err, lang, 'تعذر تحميل القسيمة.'));
     } finally {
       setVoucherLoading(false);
     }
@@ -100,10 +137,12 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
     setErrorMsg('');
     if (targetStatus === 'cancelled' || targetStatus === 'issued') {
       const ok = await confirm({
-        title: 'تأكيد الإجراء',
+        title: { ar: 'تأكيد الإجراء', en: 'Confirm Action' },
         message: targetStatus === 'cancelled'
-          ? 'سيُرسل طلب إلغاء الحجز إلى الخادم. تأكد من مراجعة حالة التحصيل والاسترداد.'
-          : isRemoteBooking ? 'سيصدر الخادم قسيمة الحجز إذا استوفى شروط الإصدار.' : 'سيتم خصم تكلفة المورّد من رصيده مسبق الدفع.',
+          ? { ar: 'سيُرسل طلب إلغاء الحجز إلى الخادم. تأكد من مراجعة حالة التحصيل والاسترداد.', en: 'A booking cancellation request will be sent to the server. Make sure to review collection and refund status.' }
+          : isRemoteBooking
+            ? { ar: 'سيصدر الخادم قسيمة الحجز إذا استوفى شروط الإصدار.', en: 'The server will issue the booking voucher if the issuance conditions are met.' }
+            : { ar: 'سيتم خصم تكلفة المورّد من رصيده مسبق الدفع.', en: "The supplier cost will be deducted from their prepaid balance." },
         danger: targetStatus === 'cancelled',
       });
       if (!ok) return;
@@ -120,13 +159,16 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
         setRemoteRecord(updatedRecord);
         setRemoteTimeline(await bookingsApi.getTimeline(booking.rawId));
         window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
-        toast(`تم تحديث حالة الحجز على الخادم إلى ${({ confirmed: 'مؤكد', ...M.statuses })[targetStatus] || targetStatus}.`);
+        toast({
+          ar: `تم تحديث حالة الحجز على الخادم إلى ${({ confirmed: 'مؤكد', ...M.statuses })[targetStatus] || targetStatus}.`,
+          en: `Booking status updated on the server to ${({ confirmed: 'Confirmed', awaiting: 'Awaiting follow-up', processing: 'Processing', issued: 'Confirmed / Issued', cancelled: 'Cancelled' })[targetStatus] || targetStatus}.`,
+        });
         return;
       } else {
         throw new Error('الحالة المطلوبة غير مدعومة.');
       }
     } catch (err) {
-      setErrorMsg(err?.ar || err?.message || 'تعذر تحديث حالة الحجز.');
+      setErrorMsg(errorText(err, lang, 'تعذر تحديث حالة الحجز.'));
     } finally {
       setSubmitting(false);
     }
@@ -150,9 +192,9 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
         setFollowupNote('');
       }
       if (isRemoteBooking) window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
-      toast(isRemoteBooking ? 'حُفظت المتابعة والإسناد على الخادم.' : 'حُفظت المتابعة والإسناد.');
+      toast(isRemoteBooking ? { ar: 'حُفظت المتابعة والإسناد على الخادم.', en: 'Follow-up and assignment saved on the server.' } : { ar: 'حُفظت المتابعة والإسناد.', en: 'Follow-up and assignment saved.' });
     } catch (err) {
-      setErrorMsg(err?.ar || err?.message || 'تعذر حفظ المتابعة والإسناد.');
+      setErrorMsg(errorText(err, lang, 'تعذر حفظ المتابعة والإسناد.'));
     } finally {
       setSubmitting(false);
     }
@@ -275,6 +317,35 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
           </form>
         </section>
       )}
+
+      <section className="ops-section">
+        <h3>تعديل تشغيلي</h3>
+        <form className="ops-form-grid" onSubmit={handleSaveOperational}>
+          <label className="ops-field wide">
+            <span>وصف المسار</span>
+            <input maxLength={500} value={opsForm.route_description} onChange={e => setOpsForm({ ...opsForm, route_description: e.target.value })} />
+          </label>
+          <label className="ops-field wide">
+            <span>مرجع المزوّد</span>
+            <input maxLength={500} value={opsForm.provider_reference} onChange={e => setOpsForm({ ...opsForm, provider_reference: e.target.value })} />
+          </label>
+          <label className="ops-field wide">
+            <span>ملاحظة تشغيلية</span>
+            <textarea rows="2" value={opsForm.operational_note} onChange={e => setOpsForm({ ...opsForm, operational_note: e.target.value })} />
+          </label>
+          <label className="ops-field wide">
+            <span>ملاحظة الاستلام</span>
+            <textarea rows="2" value={opsForm.pickup_note} onChange={e => setOpsForm({ ...opsForm, pickup_note: e.target.value })} />
+          </label>
+          <label className="ops-field wide">
+            <span>ملاحظة التوصيل</span>
+            <textarea rows="2" value={opsForm.dropoff_note} onChange={e => setOpsForm({ ...opsForm, dropoff_note: e.target.value })} />
+          </label>
+          <button type="submit" className="button secondary wide" disabled={opsSaving}>
+            {opsSaving ? 'جاري الحفظ...' : 'حفظ التعديل التشغيلي'}
+          </button>
+        </form>
+      </section>
 
       {/* Assignment & Follow-up */}
       <section className="ops-section">
