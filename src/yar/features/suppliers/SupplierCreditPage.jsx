@@ -35,17 +35,15 @@ export function SupplierCreditPage({
   const [liveSuppliers, setLiveSuppliers] = useState([]);
 
   const [providerFilter, setProviderFilter] = useState('all');
-  const [currencyFilter, setCurrencyFilter] = useState('all');
 
   // Modals & Drawers
   const [showTopUp, setShowTopUp] = useState(false);
-  const [topUpTarget, setTopUpTarget] = useState({ providerId: '', currency: 'USD' });
+  const [topUpTarget, setTopUpTarget] = useState({ providerId: '' });
   const [showAddSupplier, setShowAddSupplier] = useState(false);
 
   const [accountDrawer, setAccountDrawer] = useState({
     open: false,
     providerId: '',
-    currency: 'USD',
     name: '',
     balance: 0,
   });
@@ -109,12 +107,13 @@ export function SupplierCreditPage({
     }
   }, [accountDrawer.open, accountDrawer.providerId, loadDrawerLedger]);
 
-  const money = (v, c = 'USD') => {
+  // Supplier balances are USD only (API 063-066); there is no currency choice.
+  const money = (v) => {
     const f = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: c === 'USD' ? 2 : 0,
-      maximumFractionDigits: c === 'USD' ? 2 : 0,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     });
-    return `${f.format(Number(v) || 0)} ${c === 'USD' ? '$' : 'د.ع'}`;
+    return `${f.format(Number(v) || 0)} $`;
   };
 
   // Only suppliers returned by the API are shown.
@@ -132,37 +131,33 @@ export function SupplierCreditPage({
     const list = liveSuppliers.map((s) => {
       const id = String(s.id);
       const name = s.name || `مورّد #${id}`;
-      const cur = s.currency || 'USD';
       const bal = Number(s.balance_usd ?? s.balance ?? 0);
       return {
         providerId: id,
         name,
-        currency: cur,
         balance: bal,
         deposits: Number(s.deposits ?? 0),
         issued: Number(s.issued ?? 0),
         returned: Number(s.returned ?? 0),
-        low: bal < (cur === 'USD' ? 100 : 100000),
+        low: bal < 100,
       };
     });
 
     return list.filter((a) => {
       if (providerFilter !== 'all' && a.providerId !== providerFilter) return false;
-      if (currencyFilter !== 'all' && a.currency !== currencyFilter) return false;
       if (q && !a.name.toLowerCase().includes(q) && !a.providerId.toLowerCase().includes(q))
         return false;
       return true;
     });
-  }, [liveSuppliers, providerFilter, currencyFilter, searchQuery]);
+  }, [liveSuppliers, providerFilter, searchQuery]);
 
-  const handleOpenAccount = (pId, cur = 'USD', name = '', balance = 0) => {
+  const handleOpenAccount = (pId, name = '', balance = 0) => {
     const s = liveSuppliers.find((x) => String(x.id) === String(pId));
     const resolvedName = name || s?.name || `مورّد #${pId}`;
     const resolvedBal = balance || Number(s?.balance_usd ?? s?.balance ?? 0);
     setAccountDrawer({
       open: true,
       providerId: String(pId),
-      currency: cur,
       name: resolvedName,
       balance: resolvedBal,
     });
@@ -202,8 +197,8 @@ export function SupplierCreditPage({
     return computed.reverse();
   }, [drawerItems]);
 
-  const handleOpenTopUp = (pId = '', cur = 'USD') => {
-    setTopUpTarget({ providerId: String(pId), currency: cur });
+  const handleOpenTopUp = (pId = '') => {
+    setTopUpTarget({ providerId: String(pId) });
     setShowTopUp(true);
   };
 
@@ -217,10 +212,9 @@ export function SupplierCreditPage({
   const handleExportCSV = () => {
     try {
       const rows = [
-        ['المورّد', 'العملة', 'الرصيد المتاح', 'شحن الرصيد', 'خصومات الإصدار', 'الإرجاع', 'الحالة'],
+        ['المورّد', 'الرصيد المتاح USD', 'شحن الرصيد USD', 'خصومات الإصدار USD', 'الإرجاع USD', 'الحالة'],
         ...accounts.map((a) => [
           a.name,
-          a.currency,
           a.balance,
           a.deposits,
           a.issued,
@@ -371,10 +365,8 @@ export function SupplierCreditPage({
           marginBottom: 20,
         }}
       >
-        {['USD', 'IQD']
-          .filter((c) => currencyFilter === 'all' || currencyFilter === c)
-          .map((cur) => {
-            const curAccounts = accounts.filter((a) => a.currency === cur);
+        {['USD'].map((cur) => {
+            const curAccounts = accounts;
             const totalBalance = curAccounts.reduce((sum, a) => sum + a.balance, 0);
             const totalDeposits = curAccounts.reduce((sum, a) => sum + a.deposits, 0);
             const totalIssued = curAccounts.reduce((sum, a) => sum + a.issued, 0);
@@ -383,33 +375,33 @@ export function SupplierCreditPage({
             return (
               <section className="panel ops-currency-card" key={cur} style={{ padding: 20 }}>
                 <h3 style={{ fontSize: 16, marginBottom: 12 }}>
-                  {cur === 'USD' ? 'الدولار الأمريكي · USD' : 'الدينار العراقي · IQD'}
+                  الدولار الأمريكي · USD
                 </h3>
                 <div className="credit-balance" style={{ marginBottom: 16 }}>
                   <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>
                     الرصيد المتاح لدى المورّدين
                   </span>
                   <strong style={{ fontSize: 26, color: 'var(--green)' }}>
-                    <bdi>{money(totalBalance, cur)}</bdi>
+                    <bdi>{money(totalBalance)}</bdi>
                   </strong>
                 </div>
                 <div className="ops-money-lines">
                   <div>
                     <span>إجمالي الشحن</span>
                     <strong>
-                      <bdi>{money(totalDeposits, cur)}</bdi>
+                      <bdi>{money(totalDeposits)}</bdi>
                     </strong>
                   </div>
                   <div>
                     <span>خصومات الإصدار</span>
                     <strong>
-                      <bdi>{money(totalIssued, cur)}</bdi>
+                      <bdi>{money(totalIssued)}</bdi>
                     </strong>
                   </div>
                   <div>
                     <span>الإرجاع إلى الرصيد</span>
                     <strong>
-                      <bdi>{money(totalReturned, cur)}</bdi>
+                      <bdi>{money(totalReturned)}</bdi>
                     </strong>
                   </div>
                 </div>
@@ -443,14 +435,6 @@ export function SupplierCreditPage({
             </select>
           </label>
 
-          <label className="ops-field" style={{ minWidth: 160 }}>
-            <span>العملة</span>
-            <select value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)}>
-              <option value="all">كل العملات · منفصلة</option>
-              <option value="USD">USD</option>
-              <option value="IQD">IQD</option>
-            </select>
-          </label>
         </div>
 
         <div className="ops-table-wrap table-scroll">
@@ -483,16 +467,16 @@ export function SupplierCreditPage({
               <tbody>
                 {accounts.length > 0 ? (
                   accounts.map((a) => (
-                    <tr key={a.providerId + a.currency}>
+                    <tr key={a.providerId}>
                       <td>
                         <strong>{a.name}</strong>
                         <small style={{ color: 'var(--muted)', display: 'block' }}>
-                          {a.currency}
+                          USD
                         </small>
                       </td>
                       <td>
                         <strong>
-                          <bdi>{money(a.balance, a.currency)}</bdi>
+                          <bdi>{money(a.balance)}</bdi>
                         </strong>
                         {a.low && (
                           <span className="ops-status review" style={{ marginInlineStart: 8 }}>
@@ -501,13 +485,13 @@ export function SupplierCreditPage({
                         )}
                       </td>
                       <td>
-                        <bdi>{money(a.deposits, a.currency)}</bdi>
+                        <bdi>{money(a.deposits)}</bdi>
                       </td>
                       <td>
-                        <bdi>{money(a.issued, a.currency)}</bdi>
+                        <bdi>{money(a.issued)}</bdi>
                       </td>
                       <td>
-                        <bdi>{money(a.returned, a.currency)}</bdi>
+                        <bdi>{money(a.returned)}</bdi>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
@@ -516,7 +500,7 @@ export function SupplierCreditPage({
                             className="button secondary"
                             style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                             onClick={() =>
-                              handleOpenAccount(a.providerId, a.currency, a.name, a.balance)
+                              handleOpenAccount(a.providerId, a.name, a.balance)
                             }
                           >
                             كشف الحساب
@@ -526,7 +510,7 @@ export function SupplierCreditPage({
                               type="button"
                               className="button primary"
                               style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                              onClick={() => handleOpenTopUp(a.providerId, a.currency)}
+                              onClick={() => handleOpenTopUp(a.providerId)}
                             >
                               شحن
                             </button>
@@ -556,7 +540,7 @@ export function SupplierCreditPage({
           className="ops-note"
           style={{ padding: '12px 20px', margin: 0, borderTop: '1px solid var(--border)' }}
         >
-          تنبيه الرصيد: الرصيد المنخفض أقل من 100$ أو 100,000 د.ع. يُخصم رصيد المورّد تلقائيًا عند
+          تنبيه الرصيد: الرصيد المنخفض أقل من 100$. يُخصم رصيد المورّد تلقائيًا عند
           تأكيد الحجز وإصدار التذكرة.
         </p>
       </section>
@@ -615,12 +599,11 @@ export function SupplierCreditPage({
         >
           <TopUpModal
             initialProviderId={topUpTarget.providerId}
-            initialCurrency={topUpTarget.currency}
             providers={availableProviders}
             onClose={() => setShowTopUp(false)}
-            onDone={(pId, cur) => {
+            onDone={(pId) => {
               handleTopUpSuccess(pId);
-              handleOpenAccount(pId, cur);
+              handleOpenAccount(pId);
             }}
           />
         </Drawer>
@@ -631,17 +614,17 @@ export function SupplierCreditPage({
         <Drawer
           open={accountDrawer.open}
           onClose={() =>
-            setAccountDrawer({ open: false, providerId: '', currency: 'USD', name: '', balance: 0 })
+            setAccountDrawer({ open: false, providerId: '', name: '', balance: 0 })
           }
           eyebrow="حساب المورّد · رصيد مسبق الدفع"
-          title={`${accountDrawer.name || liveSuppliers.find((s) => String(s.id) === String(accountDrawer.providerId))?.name || 'المورّد'} · ${accountDrawer.currency}`}
+          title={`${accountDrawer.name || liveSuppliers.find((s) => String(s.id) === String(accountDrawer.providerId))?.name || 'المورّد'} · USD`}
         >
           <div className="credit-balance" style={{ marginBottom: 16 }}>
             <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>
               الرصيد المتاح لدى المورّد
             </span>
             <strong style={{ fontSize: 26, color: 'var(--green)' }}>
-              <bdi>{money(drawerBalance || accountDrawer.balance, accountDrawer.currency)}</bdi>
+              <bdi>{money(drawerBalance || accountDrawer.balance)}</bdi>
             </strong>
             <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
               تُخصم تكلفة الخدمة عند الإصدار / التأكيد فقط.
@@ -653,7 +636,7 @@ export function SupplierCreditPage({
               <button
                 type="button"
                 className="button primary"
-                onClick={() => handleOpenTopUp(accountDrawer.providerId, accountDrawer.currency)}
+                onClick={() => handleOpenTopUp(accountDrawer.providerId)}
               >
                 شحن الرصيد
               </button>
@@ -754,7 +737,7 @@ export function SupplierCreditPage({
                             </td>
                             <td>
                               <bdi style={{ color: isIssue ? 'var(--c-924b42)' : 'inherit' }}>
-                                {isIssue ? money(amountVal, accountDrawer.currency) : '—'}
+                                {isIssue ? money(amountVal) : '—'}
                               </bdi>
                             </td>
                             <td>
@@ -764,12 +747,12 @@ export function SupplierCreditPage({
                                 }}
                               >
                                 {isDeposit || isReturn
-                                  ? money(amountVal, accountDrawer.currency)
+                                  ? money(amountVal)
                                   : '—'}
                               </bdi>
                             </td>
                             <td>
-                              <strong>{money(afterVal, accountDrawer.currency)}</strong>
+                              <strong>{money(afterVal)}</strong>
                             </td>
                             <td>
                               <bdi>{e.reference || '—'}</bdi>
@@ -787,7 +770,6 @@ export function SupplierCreditPage({
                                     setAccountDrawer({
                                       open: false,
                                       providerId: '',
-                                      currency: 'USD',
                                       name: '',
                                       balance: 0,
                                     });

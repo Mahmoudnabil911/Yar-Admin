@@ -20,6 +20,9 @@ export function AddSupplierModal({ onClose, onCreated }) {
   const [coverageCities, setCoverageCities] = useState('');
   const [environment, setEnvironment] = useState('test');
   const [notes, setNotes] = useState('');
+  const [capabilities, setCapabilities] = useState('');
+  const [connectionState, setConnectionState] = useState('unconfigured');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [active, setActive] = useState(true);
   const [operatingEnabled, setOperatingEnabled] = useState(true);
 
@@ -30,18 +33,19 @@ export function AddSupplierModal({ onClose, onCreated }) {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!name.trim()) {
-      setErrorMsg('اسم المورّد مطلوب.');
-      return;
+    const errors = {};
+    if (!name.trim()) errors.name = 'اسم المورّد مطلوب.';
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = 'أدخل بريدًا إلكترونيًا صحيحًا.';
     }
-    if (integration === 'manual' && channel !== 'manual') {
-      setErrorMsg('قناة الربط لا تناسب التكامل اليدوي؛ اختر قناة «يدوي» أو غيّر نوع التكامل إلى API.');
-      return;
+    if (phone.trim() && !/^\+(964|20)\d{9,10}$/.test(phone.trim().replace(/[\s-]/g, ''))) {
+      errors.phone = 'أدخل رقم هاتف بصيغة دولية صحيحة مثل +9647xxxxxxxxx أو +201xxxxxxxxx.';
     }
-    if (integration === 'api' && channel === 'manual') {
-      setErrorMsg('تكامل API يحتاج قناة ربط غير يدوية (GDS أو NDC أو أخرى).');
-      return;
+    if (priority !== '' && (!Number.isInteger(Number(priority)) || Number(priority) < 0)) {
+      errors.priority = 'الأولوية يجب أن تكون صفرًا أو أكبر.';
     }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
     setSubmitting(true);
     try {
@@ -51,12 +55,14 @@ export function AddSupplierModal({ onClose, onCreated }) {
         service_type: serviceType,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
-        priority: Number(priority) || 1,
+        priority: priority === '' ? undefined : Number(priority),
         integration,
         channel,
         coverage_cities: coverageCities.trim() || undefined,
         environment,
         notes: notes.trim() || undefined,
+        capabilities: capabilities.trim() ? capabilities.split(',').map(item => item.trim()).filter(Boolean) : undefined,
+        connection_state: connectionState,
         active,
         operating_enabled: operatingEnabled,
       });
@@ -83,7 +89,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
         </div>
       )}
 
-      <form className="ops-form-grid" onSubmit={handleSubmit}>
+      <form className="ops-form-grid" onSubmit={handleSubmit} noValidate>
         <label className="ops-field wide">
           <span>اسم المورّد<span className="required-mark">*</span></span>
           <input
@@ -91,31 +97,31 @@ export function AddSupplierModal({ onClose, onCreated }) {
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder="مثال: شركة أفق للطيران"
-            required
             disabled={submitting}
           />
+          {fieldErrors.name && <small className="ops-field-error" role="alert">{fieldErrors.name}</small>}
         </label>
 
         <label className="ops-field">
-          <span>كود المورّد (Code)</span>
+          <span>كود المورّد</span>
           <input
             type="text"
             value={code}
             onChange={e => setCode(e.target.value)}
-            placeholder="مثال: SUP_001"
+            placeholder={lang === 'en' ? 'Example: SUP-001' : 'مثال: SUP-001'}
             disabled={submitting}
           />
         </label>
 
         <label className="ops-field">
-          <span>نوع الخدمة<span className="required-mark">*</span></span>
-          <select value={serviceType} onChange={e => setServiceType(e.target.value)} required disabled={submitting}>
-            <option value="flight">طيران (Flight)</option>
-            <option value="hotel">فنادق (Hotel)</option>
-            <option value="car">سيارات (Car)</option>
-            <option value="transfer">نقل واستقبال (Transfer)</option>
-            <option value="tour">جولات سياحية (Tour)</option>
-            <option value="package">باقات سفر (Package)</option>
+          <span>نوع الخدمة</span>
+          <select value={serviceType} onChange={e => setServiceType(e.target.value)} disabled={submitting}>
+            <option value="flight">طيران</option>
+            <option value="hotel">فنادق</option>
+            <option value="car">سيارات</option>
+            <option value="transfer">نقل واستقبال</option>
+            <option value="tour">جولات سياحية</option>
+            <option value="package">باقات سفر</option>
           </select>
         </label>
 
@@ -128,6 +134,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
             placeholder="supplier@example.com"
             disabled={submitting}
           />
+          {fieldErrors.email && <small className="ops-field-error" role="alert">{fieldErrors.email}</small>}
         </label>
 
         <label className="ops-field">
@@ -136,48 +143,48 @@ export function AddSupplierModal({ onClose, onCreated }) {
             type="tel"
             value={phone}
             onChange={e => setPhone(e.target.value)}
-            placeholder="+964..."
+            placeholder="+9647xxxxxxxxx"
             disabled={submitting}
           />
+          {fieldErrors.phone && <small className="ops-field-error" role="alert">{fieldErrors.phone}</small>}
         </label>
 
         <label className="ops-field">
-          <span>طريقة الربط<span className="required-mark">*</span></span>
-          <select value={integration} onChange={e => setIntegration(e.target.value)} required disabled={submitting}>
-            <option value="manual">يدوي (Manual)</option>
-            <option value="api">واجهة برمجية (API)</option>
+          <span>طريقة الربط</span>
+          <select value={integration} onChange={e => setIntegration(e.target.value)} disabled={submitting}>
+            <option value="manual">يدوي</option>
+            <option value="api">واجهة برمجية</option>
           </select>
         </label>
 
         <label className="ops-field">
-          <span>القناة (Channel)<span className="required-mark">*</span></span>
-          <select value={channel} onChange={e => setChannel(e.target.value)} required disabled={submitting}>
-            <option value="manual">Manual</option>
+          <span>القناة</span>
+          <select value={channel} onChange={e => setChannel(e.target.value)} disabled={submitting}>
+            <option value="manual">يدوي</option>
             <option value="gds">GDS</option>
             <option value="ndc">NDC</option>
-            <option value="other">Other</option>
+            <option value="other">أخرى</option>
           </select>
         </label>
 
         <label className="ops-field">
-          <span>بيئة التشغيل<span className="required-mark">*</span></span>
-          <select value={environment} onChange={e => setEnvironment(e.target.value)} required disabled={submitting}>
-            <option value="test">بيئة تجريبية (Test)</option>
-            <option value="production">بيئة الإنتاج (Production)</option>
+          <span>بيئة التشغيل</span>
+          <select value={environment} onChange={e => setEnvironment(e.target.value)} disabled={submitting}>
+            <option value="test">بيئة تجريبية</option>
+            <option value="production">بيئة الإنتاج</option>
           </select>
         </label>
 
         <label className="ops-field">
-          <span>الأولوية<span className="required-mark">*</span></span>
+          <span>الأولوية</span>
           <NumberInput
             allowDecimals={false}
-            min="1"
-            max="10"
+            min="0"
             value={priority}
             onChange={e => setPriority(e.target.value)}
-            required
             disabled={submitting}
           />
+          {fieldErrors.priority && <small className="ops-field-error" role="alert">{fieldErrors.priority}</small>}
         </label>
 
         <label className="ops-field wide">
@@ -187,9 +194,28 @@ export function AddSupplierModal({ onClose, onCreated }) {
             value={coverageCities}
             onChange={e => setCoverageCities(e.target.value)}
             placeholder="مثال: بغداد، أربيل، النجف، طهران"
-            required
             disabled={submitting}
           />
+        </label>
+
+        <label className="ops-field">
+          <span>القدرات (اختياري)</span>
+          <input
+            type="text"
+            value={capabilities}
+            onChange={e => setCapabilities(e.target.value)}
+            placeholder="مثال: بحث، حجز، إصدار"
+            disabled={submitting}
+          />
+        </label>
+
+        <label className="ops-field">
+          <span>حالة الاتصال</span>
+          <select value={connectionState} onChange={e => setConnectionState(e.target.value)} disabled={submitting}>
+            <option value="unconfigured">غير مهيأ</option>
+            <option value="manual">يدوي</option>
+            <option value="disabled">معطّل</option>
+          </select>
         </label>
 
         <label className="ops-field wide">
@@ -198,7 +224,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
             rows="2"
             value={notes}
             onChange={e => setNotes(e.target.value)}
-            placeholder="أي ملاحظات حول المورّد أو اتفاقية التشغيل..."
+            placeholder={lang === 'en' ? 'Any notes about the supplier or operating agreement...' : 'أي ملاحظات حول المورّد أو اتفاقية التشغيل...'}
             disabled={submitting}
           />
         </label>
