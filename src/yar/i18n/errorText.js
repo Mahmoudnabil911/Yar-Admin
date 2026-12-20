@@ -28,6 +28,9 @@ const errors = {
  'Invalid or expired OTP': 'رمز التحقق غير صحيح أو منتهي.',
  'Invalid or expired token': 'الجلسة غير صالحة أو منتهية.',
  'Invalid request': 'الطلب غير صحيح.',
+ 'Enter a full name.': 'أدخل الاسم الكامل.',
+ 'Choose a supported role.': 'اختر دورًا مدعومًا.',
+ 'Expected multipart form': 'صيغة الطلب غير صحيحة.',
  'Too many attempts; try later': 'طلبات كثيرة، يرجى المحاولة لاحقاً.',
 };
 

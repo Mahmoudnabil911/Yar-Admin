@@ -544,7 +544,7 @@ export function SupplierCreditPage({
                       <p style={{ fontWeight: 600, marginBottom: 4 }}>
                         لا توجد حسابات موردين مسجلة حتى الآن.
                       </p>
-                      <small>No supplier accounts found on the server.</small>
+                      <small>{lang === 'ar' ? 'لا توجد حسابات مورّدين على الخادم.' : 'No supplier accounts found on the server.'}</small>
                     </td>
                   </tr>
                 )}
@@ -815,7 +815,7 @@ export function SupplierCreditPage({
                           <p style={{ fontWeight: 600, marginBottom: 4 }}>
                             لا توجد حركات مسجلة لهذا المورّد حتى الآن.
                           </p>
-                          <small>No transactions recorded for this supplier yet.</small>
+                          <small>{lang === 'ar' ? 'لا توجد معاملات مسجلة لهذا المورّد بعد.' : 'No transactions recorded for this supplier yet.'}</small>
                         </td>
                       </tr>
                     )}

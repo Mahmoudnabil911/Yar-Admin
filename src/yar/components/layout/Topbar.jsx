@@ -6,6 +6,7 @@ import { useSession } from '../../auth/useSession';
 import { can } from '../../auth/access';
 import { usePrefs, prefs } from '../../i18n/prefs';
 import { ROLE_LABELS } from './Sidebar';
+import { ResetDataButton } from './ResetDataButton';
 
 const pageTitles = {
   inbox: 'رسائل العملاء',
@@ -144,6 +145,7 @@ export function Topbar({
           )}
         </button>
 
+        <ResetDataButton />
         <ExchangeRateChip />
         <NotificationBell onNavigate={onNavigate} onOpenBooking={onOpenBooking} />
         <div className="top-divider"></div>

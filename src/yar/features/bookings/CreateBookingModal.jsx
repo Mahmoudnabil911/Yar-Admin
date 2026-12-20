@@ -131,7 +131,7 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
           } else if (ratesRes.status === 'rejected') {
             setRoomRates([]);
             setHotelRateId('');
-            setRoomRatesError(ratesRes.reason instanceof Error ? ratesRes.reason.message : 'تعذر تحميل أسعار الغرف.');
+            setRoomRatesError(errorText(ratesRes.reason, lang, 'تعذر تحميل أسعار الغرف.'));
           }
           if (servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value?.items)) {
             setServicesList(servicesRes.value.items);
