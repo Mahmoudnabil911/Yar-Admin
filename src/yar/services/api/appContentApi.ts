@@ -17,6 +17,7 @@
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse, withAcceptLanguage } from './authApi';
+import { normalizeRichTextFields } from '../../lib/richText';
 
 export type CmsKind =
   | 'home'
@@ -91,13 +92,13 @@ export function sanitizeCmsPayload(kind: string, raw: Record<string, any> = {}):
 }
 
 async function parseEnvelope<T>(res: Response, fallbackMsg: string): Promise<T> {
-  return parseApiResponse<T>(res, fallbackMsg);
+  return normalizeRichTextFields(await parseApiResponse<T>(res, fallbackMsg));
 }
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
+  body: JSON.stringify(normalizeRichTextFields(body)),
 });
 
 export const appContentApi = {

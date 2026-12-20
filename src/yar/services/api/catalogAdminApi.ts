@@ -16,6 +16,7 @@
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
 import { normalizeHotelTime } from '../hotelTime';
+import { normalizeRichTextFields } from '../../lib/richText';
 
 export interface AdminHotelItem {
   id: number;
@@ -177,7 +178,8 @@ export interface AdminServiceOptionItem {
 }
 
 async function handleResponse<T>(res: Response, fallbackMsg: string): Promise<T> {
-  return parseApiResponse<T>(res, fallbackMsg);
+  // Odoo HTML fields arrive wrapped in <p> tags; show clean text everywhere.
+  return normalizeRichTextFields(await parseApiResponse<T>(res, fallbackMsg));
 }
 
 // Admin_* write schemas are additionalProperties: false. Every create/update
@@ -254,7 +256,7 @@ function pickFields(
       else delete body[key];
     }
   }
-  return body;
+  return normalizeRichTextFields(body);
 }
 
 interface CachedItem<T> {

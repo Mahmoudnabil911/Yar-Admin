@@ -18,6 +18,7 @@
  */
 
 import { getApiBaseUrl, fetchWithAuth, parseApiResponse } from './authApi';
+import { normalizeRichTextFields } from '../../lib/richText';
 
 export type AdminResourceKey =
   | 'airports'
@@ -101,7 +102,7 @@ export function isPaginatedResource(resource: AdminResourceKey): boolean {
 
 async function request<T>(url: string, init: RequestInit, fallbackMsg: string): Promise<T> {
   const res = await fetchWithAuth(url, init);
-  return parseApiResponse<T>(res, fallbackMsg);
+  return normalizeRichTextFields(await parseApiResponse<T>(res, fallbackMsg));
 }
 
 export const adminResourcesApi = {
@@ -136,7 +137,7 @@ export const adminResourcesApi = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(normalizeRichTextFields(payload)),
       },
       'تعذر إنشاء السجل على الخادم.'
     );
@@ -152,7 +153,7 @@ export const adminResourcesApi = {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(normalizeRichTextFields(payload)),
       },
       'تعذر تعديل السجل على الخادم.'
     );
@@ -189,7 +190,7 @@ export const adminResourcesApi = {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(normalizeRichTextFields(payload)),
       },
       'تعذر حفظ سياسة تحديث التطبيق على الخادم.'
     );
