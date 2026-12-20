@@ -133,7 +133,10 @@ export function ToursPage({
     try {
       const [servicesRes, suppliersRes] = await Promise.all([
         catalogAdminApi.getServices(force),
-        suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
+        suppliersApi.listAdminSuppliers().catch((err) => {
+          toast({ ar: 'تعذر تحميل قائمة المورّدين من الخادم؛ اختيارات المورّد قد تكون فارغة.', en: 'Could not load suppliers from the server; supplier choices may be empty.' }, 'error');
+          return { items: [] };
+        }),
       ]);
 
       const allServices = Array.isArray(servicesRes?.items)

@@ -54,6 +54,8 @@ export default function PricingRuleModal({
         startDate: rule.startDate || '',
         endDate: rule.endDate || '',
         priority: rule.priority != null ? Number(rule.priority) : 10,
+        percentValue: Number(rule.percentValue) || 0,
+        fixedValue: Number(rule.fixedValue) || 0,
         enabled: rule.enabled !== false,
         routeFrom: rule.routeFrom || '',
         routeTo: rule.routeTo || '',
@@ -107,6 +109,10 @@ export default function PricingRuleModal({
     }
     if (hasAuth && (!formData.startDate || !formData.endDate)) {
       setError('يرجى تحديد تاريخ البداية وتاريخ النهاية للقاعدة.');
+      return;
+    }
+    if (hasAuth && !(Number(formData.priority) >= 1)) {
+      setError('اكتب أولوية القاعدة صراحة (رقم صحيح من 1 فأكثر).');
       return;
     }
     const record = normalize({
@@ -370,16 +376,28 @@ export default function PricingRuleModal({
                 max="1000"
                 value={formData.priority}
                 onChange={(e) =>
-                  setFormData({ ...formData, priority: Number(e.target.value) || 10 })
+                  setFormData({ ...formData, priority: e.target.value })
                 }
               />
             </label>
           )}
 
           <p className="pr-date-note pr-wide">
-            التواريخ بتوقيت بغداد وتشمل يومي البداية والنهاية. اترك التاريخ فارغًا لفتح الحد
-            المقابل.
+            التواريخ بتوقيت بغداد وتشمل يومي البداية والنهاية.
+            {isAuthenticated()
+              ? ' تاريخا البداية والنهاية مطلوبان لحفظ القاعدة على الخادم.'
+              : ' اترك التاريخ فارغًا لفتح الحد المقابل في المحاكاة المحلية.'}
           </p>
+          {((formData.mode === 'percent' && Number(formData.fixedValue) > 0)
+            || (formData.mode === 'fixed' && Number(formData.percentValue) > 0)) && (
+            <p className="pr-date-note pr-wide" role="note">
+              تنبيه: هذه القاعدة على الخادم تحمل أيضًا
+              {formData.mode === 'percent'
+                ? ` مبلغًا ثابتًا (${formData.fixedValue} د.ع)`
+                : ` نسبة (${formData.percentValue}%)`}
+              {' '}وسيُحفظ كما هو دون تغيير عند حفظ هذا التعديل.
+            </p>
+          )}
         </div>
 
         <p className="pr-form-scope">النطاق: {scopeText}</p>

@@ -6,7 +6,7 @@ export const ROLES = { admin: 'admin', booking_employee: 'booking_employee' };
 
 export const ALL_PAGES = [
   'overview', 'bookings', 'audience', 'supplier-credit', 'reports',
-  'hotels', 'packages', 'cars', 'tours', 'providers', 'provider-ops',
+  'hotels', 'packages', 'cars', 'transfers', 'tours', 'providers', 'provider-ops',
   'pricing', 'content', 'staff', 'inbox',
   'airports', 'promotions', 'coupons', 'payment-instructions',
   'room-seasons', 'room-availability', 'app-versions',

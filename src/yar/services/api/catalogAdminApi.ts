@@ -15,6 +15,7 @@
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
+import { normalizeHotelTime } from '../hotelTime';
 
 export interface AdminHotelItem {
   id: number;
@@ -27,12 +28,33 @@ export interface AdminHotelItem {
   facilities?: Record<string, unknown> | false;
   // Schema: array of image/media URI strings (max 30).
   gallery?: string[] | false;
-  check_in_time?: string | false;
-  check_out_time?: string | false;
+  // Schema says string, but live records return bare numbers (1, 11);
+  // always pass through normalizeHotelTime before display or edit.
+  check_in_time?: string | number | false;
+  check_out_time?: string | number | false;
   cancellation_policy?: string | false;
   active?: boolean;
   published?: boolean;
   supplier_id?: number | false;
+  video_url?: string | false;
+  name_en?: string | false;
+  code?: string | false;
+  hotel_type?: string | false;
+  area?: string | false;
+  maps_url?: string | false;
+  landmarks?: string | false;
+  description_en?: string | false;
+  website?: string | false;
+  phone?: string | false;
+  reception_hours?: string | false;
+  property_policies?: string | false;
+  children_policy?: string | false;
+  extra_bed_policy?: string | false;
+  pet_policy?: string | false;
+  smoking_policy?: string | false;
+  latitude?: number | false;
+  longitude?: number | false;
+  min_check_in_age?: number | false;
   [key: string]: unknown;
 }
 
@@ -51,6 +73,18 @@ export interface AdminRoomItem {
   gallery?: string[] | false;
   cancellation_policy?: string | false;
   active?: boolean;
+  name_en?: string | false;
+  category?: string | false;
+  size?: number | false;
+  max_adults?: number | false;
+  max_children?: number | false;
+  standard_adults?: number | false;
+  extra_adult_allowed?: boolean;
+  extra_child_allowed?: boolean;
+  extra_bed_available?: boolean;
+  baby_cot_available?: boolean;
+  private_bathroom?: boolean;
+  smoking_allowed?: boolean;
   [key: string]: unknown;
 }
 
@@ -67,6 +101,17 @@ export interface AdminRoomRateItem {
   cancellation_policy?: string | false;
   min_stay_nights?: number | string | false;
   active?: boolean;
+  name_en?: string | false;
+  rate_type?: string | false;
+  second_meal?: string | false;
+  price_basis?: string | false;
+  included_guests?: number | false;
+  extra_adult_charge_usd?: number | false;
+  child_charge_usd?: number | false;
+  extra_bed_charge_usd?: number | false;
+  extra_adult_cost_usd?: number | false;
+  child_cost_usd?: number | false;
+  extra_bed_cost_usd?: number | false;
   hotel_name?: string;
   [key: string]: unknown;
 }
@@ -87,6 +132,20 @@ export interface AdminServiceItem {
   attributes?: Record<string, unknown> | false;
   active?: boolean;
   published?: boolean;
+  description?: string | false;
+  pickup_location?: string | false;
+  dropoff_location?: string | false;
+  duration_minutes?: number | false;
+  duration_days?: number | false;
+  inventory_units?: number | false;
+  destinations?: string | false;
+  departure_schedule?: string | false;
+  inclusions?: string | false;
+  exclusions?: string | false;
+  itinerary?: string | false;
+  duration_notes?: string | false;
+  price_basis?: string | false;
+  minimum_guests?: number | false;
   [key: string]: unknown;
 }
 
@@ -106,7 +165,13 @@ export interface AdminServiceOptionItem {
   id: number;
   service_id?: number;
   name: string;
+  position?: number | false;
+  nights?: number | false;
+  hotel_id?: number | false;
+  supplier_id?: number | false;
   price_usd?: number;
+  supplier_cost_usd?: number | false;
+  capacity?: number | false;
   active?: boolean;
   [key: string]: unknown;
 }
@@ -180,6 +245,15 @@ function pickFields(
   if (typeof body.meal_plan === 'string') {
     body.meal_plan = body.meal_plan.toLowerCase();
   }
+  // Hotel times are written as "HH:mm" only; a numeric or free-text value
+  // from a form is normalized here so the server never stores 1/11 again.
+  for (const key of ['check_in_time', 'check_out_time'] as const) {
+    if (key in body) {
+      const normalized = normalizeHotelTime(body[key]);
+      if (normalized) body[key] = normalized;
+      else delete body[key];
+    }
+  }
   return body;
 }
 
@@ -240,22 +314,9 @@ export const catalogAdminApi = {
   /**
    * API 070 | إنشاء الفنادق | POST /api/v1/admin/hotels
    */
-  async createHotel(payload: {
-    name: string;
-    city?: string;
-    country?: string;
-    address?: string;
-    description?: string;
-    stars?: number;
-    facilities?: Record<string, unknown>;
-    gallery?: string[];
-    check_in_time?: string;
-    check_out_time?: string;
-    cancellation_policy?: string;
-    published?: boolean;
-    active?: boolean;
-    supplier_id?: number;
-  }): Promise<AdminHotelItem> {
+  async createHotel(
+    payload: Partial<AdminHotelItem> & { name: string },
+  ): Promise<AdminHotelItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
     // Only fields the caller actually set are sent; active/published are
@@ -315,20 +376,9 @@ export const catalogAdminApi = {
   /**
    * API 073 | إنشاء غرف الفنادق | POST /api/v1/admin/rooms
    */
-  async createRoom(payload: {
-    hotel_id: number;
-    name: string;
-    code?: string;
-    description?: string;
-    view_type?: string;
-    beds?: string;
-    occupancy?: number;
-    units_total?: number;
-    amenities?: Record<string, unknown>;
-    gallery?: string[];
-    cancellation_policy?: string;
-    active?: boolean;
-  }): Promise<AdminRoomItem> {
+  async createRoom(
+    payload: Partial<AdminRoomItem> & { hotel_id: number; name: string },
+  ): Promise<AdminRoomItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
     // occupancy/units_total must come from the form; no invented 2/10.
@@ -386,19 +436,13 @@ export const catalogAdminApi = {
   /**
    * API 076 | إنشاء أسعار وتوافر الغرف | POST /api/v1/admin/room-rates
    */
-  async createRoomRate(payload: {
-    room_id: number;
-    name: string;
-    date_from?: string;
-    date_to?: string;
-    meal_plan?: string;
-    price_usd: number;
-    supplier_cost_usd?: number;
-    refundability?: string;
-    cancellation_policy?: string;
-    min_stay_nights?: number | string;
-    active?: boolean;
-  }): Promise<AdminRoomRateItem> {
+  async createRoomRate(
+    payload: Partial<AdminRoomRateItem> & {
+      room_id: number;
+      name: string;
+      price_usd: number;
+    },
+  ): Promise<AdminRoomRateItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
     const body = pickFields(
@@ -446,26 +490,13 @@ export const catalogAdminApi = {
   /**
    * API 079 | إنشاء خدمة جديدة
    */
-  async createService(payload: {
-    name: string;
-    service_type: 'package' | 'tour' | 'transfer' | 'car' | string;
-    description?: string;
-    city?: string;
-    pickup_location?: string;
-    dropoff_location?: string;
-    duration_minutes?: number;
-    capacity?: number;
-    car_model?: string;
-    luggage_capacity?: number;
-    fleet_units?: number;
-    price_usd: number;
-    supplier_cost_usd?: number;
-    supplier_id?: number;
-    media?: string[];
-    attributes?: Record<string, unknown>;
-    published?: boolean;
-    active?: boolean;
-  }): Promise<AdminServiceItem> {
+  async createService(
+    payload: Partial<AdminServiceItem> & {
+      name: string;
+      service_type: 'package' | 'tour' | 'transfer' | 'car' | string;
+      price_usd: number;
+    },
+  ): Promise<AdminServiceItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/services`, {
@@ -610,19 +641,14 @@ export const catalogAdminApi = {
   /**
    * API 082 | إنشاء خيارات الخدمات | POST /api/v1/admin/service-options
    */
-  async createServiceOption(payload: {
-    service_id: number;
-    name: string;
-    price_usd: number;
-    supplier_cost_usd?: number;
-    capacity?: number;
-    nights?: number;
-    hotel_id?: number;
-    supplier_id?: number;
-    options?: Record<string, unknown>;
-    position?: number;
-    active?: boolean;
-  }): Promise<AdminServiceOptionItem> {
+  async createServiceOption(
+    payload: Partial<AdminServiceOptionItem> & {
+      service_id: number;
+      name: string;
+      price_usd: number;
+      options?: Record<string, unknown>;
+    },
+  ): Promise<AdminServiceOptionItem> {
     invalidateCatalogCache();
     const baseUrl = getApiBaseUrl();
     const res = await fetchWithAuth(`${baseUrl}/api/v1/admin/service-options`, {

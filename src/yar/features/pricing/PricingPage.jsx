@@ -27,9 +27,12 @@ function money(value, currency) {
 }
 
 function ruleValue(rule) {
-  return rule.mode === 'percent'
-    ? `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(rule.value)}%`
-    : money(rule.value, rule.currency);
+  const percent = rule.mode === 'percent' ? Number(rule.value) || 0 : Number(rule.percentValue) || 0;
+  const fixed = rule.mode === 'fixed' ? Number(rule.value) || 0 : Number(rule.fixedValue) || 0;
+  const parts = [];
+  if (percent) parts.push(`${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(percent)}%`);
+  if (fixed) parts.push(money(fixed, rule.currency));
+  return parts.length ? parts.join(' + ') : '0%';
 }
 
 function comparable(value) {
@@ -58,6 +61,10 @@ function mapServerRule(item) {
     currency: 'IQD',
     mode: hasFixed ? 'fixed' : 'percent',
     value: hasFixed ? Number(item.fixed_iqd || 0) : Number(item.percent || 0),
+    // A server rule can carry BOTH percent and fixed_iqd; keep both so
+    // editing one never silently zeroes the other.
+    percentValue: Number(item.percent || 0),
+    fixedValue: Number(item.fixed_iqd || 0),
     startDate,
     endDate,
     enabled: item.active !== false,
@@ -100,7 +107,10 @@ export default function PricingPage() {
     try {
       const [rulesRes, supRes] = await Promise.all([
         pricingApi.listCommercialRules(100, 0),
-        suppliersApi.listAdminSuppliers().catch(() => ({ items: [] })),
+        suppliersApi.listAdminSuppliers().catch((err) => {
+          showToast({ ar: 'تعذر تحميل قائمة المورّدين من الخادم؛ اختيارات المورّد قد تكون فارغة.', en: 'Could not load suppliers from the server; supplier choices may be empty.' }, 'error');
+          return { items: [] };
+        }),
       ]);
       setRemoteRules((rulesRes.items || []).map(mapServerRule));
       setRemoteProviders((supRes.items || []).map(mapServerSupplier));
@@ -221,9 +231,13 @@ export default function PricingPage() {
           supplier_id: ruleRecord.providerId && ruleRecord.providerId !== 'all' ? Number(ruleRecord.providerId) : null,
           date_from: ruleRecord.startDate || E.today(),
           date_to: ruleRecord.endDate || OPEN_END_SENTINEL,
-          percent: ruleRecord.mode === 'percent' ? Number(ruleRecord.value) || 0 : 0,
-          fixed_iqd: ruleRecord.mode === 'fixed' ? Number(ruleRecord.value) || 0 : 0,
-          priority: Number(ruleRecord.priority) || 10,
+          percent: ruleRecord.mode === 'percent'
+            ? Number(ruleRecord.value) || 0
+            : Number(ruleRecord.percentValue) || 0,
+          fixed_iqd: ruleRecord.mode === 'fixed'
+            ? Number(ruleRecord.value) || 0
+            : Number(ruleRecord.fixedValue) || 0,
+          priority: Number(ruleRecord.priority),
           active: ruleRecord.enabled !== false,
         };
 

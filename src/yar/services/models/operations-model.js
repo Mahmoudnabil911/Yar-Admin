@@ -1,7 +1,7 @@
 (() => {
   'use strict';
-  const services={flight:'طيران',hotel:'فنادق',package:'باقات',transfer:'نقل',tour:'جولات'};
-  const statuses={awaiting:'بانتظار المتابعة',processing:'قيد المعالجة',issued:'مؤكد / صادر',cancelled:'ملغي'};
+  const services={flight:'طيران',hotel:'فنادق',package:'باقات',transfer:'نقل',tour:'جولات',car:'سيارات'};
+  const statuses={awaiting:'بانتظار المتابعة',processing:'قيد المعالجة',confirmed:'مؤكد',issued:'صادر',cancelled:'ملغي'};
   const methods={card:'بطاقة',wallet:'محفظة',office:'المكتب',bank:'تحويل'};
   const copy=value=>JSON.parse(JSON.stringify(value));
   const text=value=>String(value??'').trim();

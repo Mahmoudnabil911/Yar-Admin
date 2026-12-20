@@ -5,6 +5,18 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { suppliersApi } from '../../services/api/suppliersApi';
+
+// Remaining documented Admin_services fields for packages (API 079/080).
+const PACKAGE_TEXT_FIELDS = [
+  ['destinations', 'الوجهات المشمولة', true],
+  ['departure_schedule', 'جدول / مواعيد الانطلاق', true],
+  ['inclusions', 'المشمول في السعر', true],
+  ['exclusions', 'غير المشمول في السعر', true],
+  ['itinerary', 'برنامج الرحلة يومًا بيوم', true],
+  ['duration_notes', 'ملاحظات المدة', true],
+];
+const clean = value => (value === false || value == null ? '' : String(value));
 
 export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null, onSaved }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
@@ -24,9 +36,35 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
   const [description, setDescription] = useState('');
   const [published, setPublished] = useState(false);
   const [active, setActive] = useState(true);
+  const [extraText, setExtraText] = useState({});
+  const [priceBasis, setPriceBasis] = useState('');
+  const [minimumGuests, setMinimumGuests] = useState('');
+  const [inventoryUnits, setInventoryUnits] = useState('');
+  const [supplierId, setSupplierId] = useState('');
+  const [suppliers, setSuppliers] = useState([]);
+  const [suppliersError, setSuppliersError] = useState('');
+  const [mediaUploading, setMediaUploading] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    let cancelled = false;
+    suppliersApi.listAdminSuppliers()
+      .then(res => {
+        if (cancelled) return;
+        setSuppliers((res.items || []).filter(item => item.active !== false));
+        setSuppliersError('');
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setSuppliers([]);
+          setSuppliersError(errorText(err, lang, 'تعذر تحميل قائمة المورّدين من الخادم.'));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [isModalOpen, lang]);
 
   useEffect(() => {
     if (packageToEdit) {
@@ -47,6 +85,13 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setDescription(packageToEdit.description || '');
       setPublished(packageToEdit.published === true);
       setActive(packageToEdit.active !== false);
+      const nextExtra = {};
+      for (const [key] of PACKAGE_TEXT_FIELDS) nextExtra[key] = clean(packageToEdit[key]);
+      setExtraText(nextExtra);
+      setPriceBasis(clean(packageToEdit.price_basis));
+      setMinimumGuests(clean(packageToEdit.minimum_guests));
+      setInventoryUnits(clean(packageToEdit.inventory_units));
+      setSupplierId(packageToEdit.supplier_id ? String(packageToEdit.supplier_id) : '');
     } else {
       setName('');
       setCity('');
@@ -59,6 +104,11 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setDescription('');
       setPublished(false);
       setActive(true);
+      setExtraText({});
+      setPriceBasis('');
+      setMinimumGuests('');
+      setInventoryUnits('');
+      setSupplierId('');
     }
     setErrorMsg('');
   }, [packageToEdit, isModalOpen]);
@@ -117,6 +167,27 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
         published: Boolean(published),
         active: Boolean(active),
       };
+      for (const [key] of PACKAGE_TEXT_FIELDS) {
+        const value = String(extraText[key] ?? '').trim();
+        if (value) payload[key] = value;
+        else if (isEditing && clean(packageToEdit[key])) payload[key] = '';
+      }
+      if (priceBasis) payload.price_basis = priceBasis;
+      const minimumGuestsValue = minimumGuests === '' ? null : Number(minimumGuests);
+      if (minimumGuestsValue != null) {
+        if (!Number.isInteger(minimumGuestsValue) || minimumGuestsValue < 1) {
+          throw new Error('الحد الأدنى للضيوف يجب أن يكون رقمًا صحيحًا من 1 فأكثر، أو اتركه فارغًا.');
+        }
+        payload.minimum_guests = minimumGuestsValue;
+      }
+      const inventoryValue = inventoryUnits === '' ? null : Number(inventoryUnits);
+      if (inventoryValue != null) {
+        if (!Number.isInteger(inventoryValue) || inventoryValue < 0) {
+          throw new Error('وحدات المخزون يجب أن تكون رقمًا صحيحًا من صفر فأكثر، أو اتركها فارغة.');
+        }
+        payload.inventory_units = inventoryValue;
+      }
+      if (supplierId) payload.supplier_id = Number(supplierId);
 
       if (isEditing) {
         // API 080 | PATCH /api/v1/admin/services/{id}
@@ -136,6 +207,28 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
       setIsSubmitting(false);
     }
   };
+
+  // API 180: attach a photo/video to an existing package.
+  const handleMediaUpload = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isEditing) return;
+    setMediaUploading(true);
+    setErrorMsg('');
+    try {
+      await catalogAdminApi.uploadServiceMedia(packageToEdit.id, file, file.name);
+      toast({ ar: 'رُفعت وسائط الباقة إلى الخادم.', en: 'Package media uploaded to the server.' });
+      await onSaved?.(packageToEdit);
+    } catch (err) {
+      setErrorMsg(errorText(err, lang, 'تعذر رفع وسائط الباقة.'));
+    } finally {
+      setMediaUploading(false);
+    }
+  };
+
+  const supplierOptions = suppliers.filter(
+    item => !item.service_type || item.service_type === 'package' || String(item.id) === supplierId,
+  );
 
   return (
     <Drawer
@@ -266,6 +359,73 @@ export function CreatePackageModal({ isOpen, open, onClose, packageToEdit = null
               placeholder="تفاصيل الإقامة بالفنادق، الجولات، الوجبات، وتذاكر الطيران..."
             />
           </label>
+
+          <label className="ops-field">
+            <span>المورّد</span>
+            <select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
+              <option value="">بدون مورّد</option>
+              {supplierOptions.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.name}{item.service_type ? ` · ${item.service_type}` : ''}
+                </option>
+              ))}
+            </select>
+            {suppliersError && <small style={{ color: 'var(--c-ef4444)' }}>{suppliersError}</small>}
+          </label>
+
+          <label className="ops-field">
+            <span>أساس السعر (price_basis)</span>
+            <select value={priceBasis} onChange={e => setPriceBasis(e.target.value)}>
+              <option value="">غير محدد</option>
+              <option value="per_person">للشخص</option>
+              <option value="per_group">للمجموعة</option>
+              <option value="legacy">قديم (legacy)</option>
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>الحد الأدنى للضيوف</span>
+            <NumberInput
+              allowDecimals={false}
+              min={1}
+              value={minimumGuests}
+              onChange={e => setMinimumGuests(e.target.value)}
+            />
+          </label>
+
+          <label className="ops-field">
+            <span>وحدات المخزون</span>
+            <NumberInput
+              allowDecimals={false}
+              min={0}
+              value={inventoryUnits}
+              onChange={e => setInventoryUnits(e.target.value)}
+            />
+          </label>
+
+          {PACKAGE_TEXT_FIELDS.map(([key, label]) => (
+            <label key={key} className="ops-field wide">
+              <span>{label}</span>
+              <textarea
+                rows={2}
+                value={extraText[key] || ''}
+                onChange={e => setExtraText(prev => ({ ...prev, [key]: e.target.value }))}
+              />
+            </label>
+          ))}
+
+          {isEditing && (
+            <label className="ops-field wide">
+              <span>رفع صورة أو فيديو للباقة</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                disabled={mediaUploading}
+                onChange={handleMediaUpload}
+              />
+              {mediaUploading && <small>جاري الرفع...</small>}
+            </label>
+          )}
 
           {/* Toggles */}
           <div

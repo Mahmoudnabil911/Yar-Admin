@@ -3,6 +3,7 @@ import { errorText } from '../../i18n/errorText';
 import React, { useState, useEffect } from 'react';
 import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
+import { passwordPolicy } from '../../accounts/repository';
 
 const emptyForm = {
   id: '',
@@ -26,7 +27,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
     setFormData(staffMember ? {
       id: staffMember.id || '',
       name: staffMember.name || '',
-      role: staffMember.role || 'booking_employee',
+      role: staffMember.role || '',
       status: staffMember.active === false ? 'inactive' : 'active',
       phone: '',
       email: '',
@@ -42,9 +43,17 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
       setError('أدخل اسم الموظف.');
       return;
     }
-    if (!isEdit && (!formData.phone.trim() || formData.password.length < 12)) {
-      setError('أدخل رقم هاتف الموظف وكلمة مرور من 12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا.');
+    if (!isEdit && !formData.phone.trim()) {
+      setError('أدخل رقم هاتف الموظف.');
       return;
+    }
+    if (!isEdit) {
+      try {
+        passwordPolicy(formData.password);
+      } catch {
+        setError('كلمة المرور يجب أن تكون 10 أحرف على الأقل وتتضمن حرفًا ورقمًا.');
+        return;
+      }
     }
     setSaving(true);
     setError('');
@@ -99,6 +108,11 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
               disabled={isEdit}
               onChange={e => setFormData({ ...formData, role: e.target.value })}
             >
+              {!['admin', 'booking_employee'].includes(formData.role) && (
+                <option value={formData.role}>
+                  {formData.role ? `دور حالي غير معروف (${formData.role})` : 'بدون دور محدد'}
+                </option>
+              )}
               <option value="admin">مدير النظام (admin)</option>
               <option value="booking_employee">موظف حجوزات (booking_employee)</option>
             </select>

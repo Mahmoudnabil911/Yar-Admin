@@ -34,8 +34,12 @@ export function AddSupplierModal({ onClose, onCreated }) {
       setErrorMsg('اسم المورّد مطلوب.');
       return;
     }
-    if (!coverageCities.trim()) {
-      setErrorMsg('المدن المغطاة مطلوبة.');
+    if (integration === 'manual' && channel !== 'manual') {
+      setErrorMsg('قناة الربط لا تناسب التكامل اليدوي؛ اختر قناة «يدوي» أو غيّر نوع التكامل إلى API.');
+      return;
+    }
+    if (integration === 'api' && channel === 'manual') {
+      setErrorMsg('تكامل API يحتاج قناة ربط غير يدوية (GDS أو NDC أو أخرى).');
       return;
     }
 
@@ -177,7 +181,7 @@ export function AddSupplierModal({ onClose, onCreated }) {
         </label>
 
         <label className="ops-field wide">
-          <span>المدن المغطاة<span className="required-mark">*</span></span>
+          <span>المدن المغطاة (اختياري)</span>
           <input
             type="text"
             value={coverageCities}

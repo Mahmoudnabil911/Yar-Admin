@@ -153,6 +153,51 @@ export default function ResourceAdminPage({ config }) {
     if (config.discountValueRequired && payload.percent === undefined && payload.fixed_iqd === undefined) {
       return { error: t('أدخل نسبة الخصم أو مبلغ الخصم الثابت على الأقل.', 'Enter at least the discount percent or the fixed discount amount.') };
     }
+    // Value sanity the schema does not state but the business requires:
+    // a 150% discount or a negative price would only fail (or worse,
+    // succeed) on the server.
+    const rangeError = (ar, en) => ({ error: t(ar, en) });
+    if (payload.percent !== undefined && (payload.percent < 0 || payload.percent > 100)) {
+      return rangeError('نسبة الخصم يجب أن تكون بين 0 و100.', 'Discount percent must be between 0 and 100.');
+    }
+    for (const key of ['fixed_iqd', 'minimum_iqd', 'maximum_discount_iqd']) {
+      if (payload[key] !== undefined && payload[key] < 0) {
+        return rangeError('مبالغ الخصم والحدود لا يمكن أن تكون سالبة.', 'Discount amounts and limits cannot be negative.');
+      }
+    }
+    for (const key of ['usage_limit', 'per_user_limit']) {
+      if (payload[key] !== undefined && payload[key] < 1) {
+        return rangeError('حد الاستخدام يجب أن يكون 1 فأكثر، أو اتركه فارغًا بلا حد.', 'Usage limit must be 1 or more, or left empty for no limit.');
+      }
+    }
+    if (payload.position !== undefined && payload.position < 0) {
+      return rangeError('ترتيب العرض لا يمكن أن يكون سالبًا.', 'Display order cannot be negative.');
+    }
+    if (payload.priority !== undefined && payload.priority < 0) {
+      return rangeError('الأولوية لا يمكن أن تكون سالبة.', 'Priority cannot be negative.');
+    }
+    if (payload.min_stay_nights !== undefined && payload.min_stay_nights < 1) {
+      return rangeError('الحد الأدنى للإقامة يجب أن يكون ليلة واحدة فأكثر.', 'Minimum stay must be at least 1 night.');
+    }
+    if (config.resource === 'room-seasons') {
+      if (!(payload.price_usd > 0) || !(payload.supplier_cost_usd > 0)) {
+        return rangeError('سعر موسم الغرفة وتكلفة المورّد يجب أن يكونا أكبر من صفر.', 'Season price and supplier cost must be greater than zero.');
+      }
+    }
+    if (payload.units_available !== undefined && payload.units_available < 0) {
+      return rangeError('الوحدات المتاحة لا يمكن أن تكون سالبة.', 'Available units cannot be negative.');
+    }
+    if (config.resource === 'airports' && payload.code) {
+      payload.code = String(payload.code).trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(payload.code)) {
+        return rangeError('رمز المطار IATA يجب أن يكون 3 حروف إنجليزية.', 'Airport IATA code must be 3 English letters.');
+      }
+    }
+    if (config.resource === 'payment-instructions' && payload.method === 'bank') {
+      if (!payload.bank_name || !payload.iban) {
+        return rangeError('طريقة الدفع البنكية تحتاج اسم البنك ورقم الحساب / IBAN حتى لا تظهر فارغة للعميل.', 'Bank payment instructions need a bank name and account number / IBAN so they are not shown empty to customers.');
+      }
+    }
     return { payload };
   };
 

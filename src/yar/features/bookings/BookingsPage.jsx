@@ -136,7 +136,7 @@ export function BookingsPage({
 
   const numFormat = useMemo(() => new Intl.NumberFormat('en-US'), []);
   const num = val => numFormat.format(Number(val) || 0);
-  const statusLabels = { ...M.statuses, confirmed: 'مؤكد' };
+  const statusLabels = M.statuses;
 
   // Filtered rows
   const filteredRows = useMemo(() => {
@@ -324,7 +324,6 @@ export function BookingsPage({
             >
               <option value="all">كل العملات</option>
               <option value="IQD">دينار عراقي · IQD</option>
-              <option value="USD">دولار أمريكي · USD</option>
             </select>
           </label>
 
@@ -444,7 +443,7 @@ export function BookingsPage({
                         <small className="service-detail">{r.detail}</small>
                       </td>
                       <td>
-                        <div>{r.date}</div>
+                        <div>{r.date || '—'}</div>
                       </td>
                       <td>
                         <div className="row-amount">

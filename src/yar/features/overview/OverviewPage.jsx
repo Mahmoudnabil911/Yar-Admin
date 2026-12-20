@@ -906,7 +906,7 @@ export function OverviewPage({ onNavigate, onOpenBooking, searchQuery = '' }) {
                         pStatus
                       ] || pStatus;
                     const statusClass = b.status;
-                    const statusLabel = { confirmed: 'مؤكد', ...M.statuses }[b.status] || b.status;
+                    const statusLabel = M.statuses[b.status] || b.status;
                     const serviceIcon =
                       {
                         flight: 'plane',
@@ -1209,6 +1209,9 @@ function ManagementKpis({ bookings }) {
           <h2 id="mgmt-title">مؤشرات الإدارة</h2>
         </div>
       </div>
+      {currencies.length === 0 ? (
+        <p className="ops-note">غير متاح حاليًا: لا توجد حجوزات محمّلة تحمل تكلفة مورّد وسعر صرف لحساب الهامش.</p>
+      ) : (
       <div className="mgmt-grid">
         {currencies.map((c) => (
           <React.Fragment key={c}>
@@ -1231,6 +1234,7 @@ function ManagementKpis({ bookings }) {
           </React.Fragment>
         ))}
       </div>
+      )}
       <p className="ops-note">من لقطات أسعار الطلبات غير الملغاة · كل عملة منفصلة</p>
     </section>
   );

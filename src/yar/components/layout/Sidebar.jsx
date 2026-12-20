@@ -19,6 +19,7 @@ const servicesNav = [
   { key: 'hotels', label: 'إدارة الفنادق', icon: 'hotel' },
   { key: 'packages', label: 'إدارة الباقات', icon: 'bag' },
   { key: 'cars', label: 'إدارة السيارات', icon: 'car' },
+  { key: 'transfers', label: 'إدارة النقل والاستقبال', icon: 'swap' },
   { key: 'tours', label: 'إدارة الجولات', icon: 'map' },
   { key: 'airports', label: 'إدارة المطارات', icon: 'globe' },
   { key: 'promotions', label: 'إدارة العروض', icon: 'tag' },

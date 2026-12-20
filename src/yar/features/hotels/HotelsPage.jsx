@@ -11,6 +11,7 @@ import CatalogListView from '../catalog/CatalogListView';
 import HotelEditor from './HotelEditor';
 import CreateHotelModal from './CreateHotelModal';
 import ManageRoomsModal from './ManageRoomsModal';
+import { normalizeHotelTime } from '../../services/hotelTime';
 import '../hotels/hotel-editor.css';
 
 function CityFilterDropdown({ cities, cityFilter, onSelect }) {
@@ -177,15 +178,23 @@ export function HotelsPage({
     setIsLoading(true);
     setErrorMsg('');
     try {
-      const [hotelsRes, roomsRes, ratesRes] = await Promise.all([
+      // Partial failure must not blank the whole page: hotels still show
+      // when rooms/rates fail, with the failure stated explicitly.
+      const [hotelsRes, roomsRes, ratesRes] = await Promise.allSettled([
         catalogAdminApi.getHotels(force),
         catalogAdminApi.getRooms(undefined, force),
         catalogAdminApi.getRoomRates(undefined, force),
       ]);
-
-      setHotels(hotelsRes.items || []);
-      setRooms(roomsRes.items || []);
-      setRoomRates(ratesRes.items || []);
+      if (hotelsRes.status === 'rejected') throw hotelsRes.reason;
+      setHotels(hotelsRes.value.items || []);
+      const partial = [];
+      if (roomsRes.status === 'fulfilled') setRooms(roomsRes.value.items || []);
+      else partial.push('الغرف');
+      if (ratesRes.status === 'fulfilled') setRoomRates(ratesRes.value.items || []);
+      else partial.push('خطط الأسعار');
+      if (partial.length) {
+        setErrorMsg(`تعذر تحميل ${partial.join(' و')} من الخادم؛ أعداد الغرف والأسعار المعروضة قد تكون ناقصة.`);
+      }
     } catch (err) {
       const msg = errorText(err, lang, 'تعذر تحميل بيانات الفنادق.');
       setErrorMsg(msg);
@@ -200,7 +209,7 @@ export function HotelsPage({
     }
   }, [hasAuth, fetchLiveHotels]);
 
-  // In production, never fall back to local fake catalog data when unauthenticated
+  // Never fall back to local catalog data when unauthenticated
   if (!hasAuth) {
     if (import.meta.env.MODE === 'test') {
       if (editId) {
@@ -506,9 +515,23 @@ export function HotelsPage({
                   const hotelRates = roomRates.filter((rate) => roomIds.has(Number(rate.room_id)));
 
                   const mealPlans = Array.from(
-                    new Set(hotelRates.map((r) => r.meal_plan).filter(Boolean)),
+                    new Set(
+                      hotelRates
+                        .map((r) => String(r.meal_plan || '').trim().toUpperCase())
+                        .filter(Boolean),
+                    ),
                   );
+                  // "Starting from" is today's price: inactive plans and
+                  // plans whose validity window does not cover today are
+                  // not a price a customer can book now.
+                  const today = new Date().toISOString().slice(0, 10);
                   const prices = hotelRates
+                    .filter(
+                      (r) =>
+                        r.active !== false &&
+                        (!r.date_from || String(r.date_from) <= today) &&
+                        (!r.date_to || String(r.date_to) >= today),
+                    )
                     .map((r) => Number(r.price_usd))
                     .filter((p) => !isNaN(p) && p > 0);
                   const minPrice = prices.length > 0 ? Math.min(...prices) : null;
@@ -537,9 +560,13 @@ export function HotelsPage({
 
                       {/* Stars */}
                       <td>
-                        <span className="star-rating" aria-label={`${hotel.stars || 5} نجوم`}>
-                          {'★'.repeat(Math.max(1, Math.min(5, Number(hotel.stars) || 5)))}
-                        </span>
+                        {Number(hotel.stars) > 0 ? (
+                          <span className="star-rating" aria-label={`${hotel.stars} نجوم`}>
+                            {'★'.repeat(Math.min(5, Number(hotel.stars)))}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--muted)' }}>—</span>
+                        )}
                       </td>
 
                       {/* Rooms Count */}
@@ -586,7 +613,7 @@ export function HotelsPage({
                       {/* Check-in / Check-out */}
                       <td>
                         <small style={{ color: 'var(--muted)' }}>
-                          {hotel.check_in_time || '14:00'} / {hotel.check_out_time || '12:00'}
+                          {normalizeHotelTime(hotel.check_in_time) || '—'} / {normalizeHotelTime(hotel.check_out_time) || '—'}
                         </small>
                       </td>
 
@@ -635,7 +662,22 @@ export function HotelsPage({
                             تعديل
                           </button>
 
-                          {/* Toggle publish button */}
+                          <button
+                            type="button"
+                            className="catalog-edit"
+                            onClick={() => handleTogglePublish(hotel)}
+                            title={hotel.published ? 'تحويل إلى مسودة' : 'نشر للعملاء'}
+                          >
+                            {hotel.published ? 'إلغاء النشر' : 'نشر'}
+                          </button>
+                          <button
+                            type="button"
+                            className="catalog-edit"
+                            onClick={() => handleToggleActive(hotel)}
+                            title={hotel.active === false ? 'تفعيل الفندق' : 'تعطيل الفندق'}
+                          >
+                            {hotel.active === false ? 'تفعيل' : 'تعطيل'}
+                          </button>
                         </div>
                       </td>
                     </tr>

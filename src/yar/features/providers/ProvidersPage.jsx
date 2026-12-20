@@ -12,7 +12,8 @@ import { TableSkeleton } from '../../components/ui/Skeleton';
 const serviceLabels = {
   flight: 'طيران',
   hotel: 'فنادق',
-  car: 'نقل وسيارات',
+  car: 'سيارات',
+  transfer: 'نقل واستقبال',
   tour: 'جولات سياحية',
   package: 'باقات سفر',
 };
@@ -40,6 +41,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
       try {
         const fallback = await suppliersApi.getSuppliers();
         setSuppliers(fallback.items || []);
+        setError('تعذر تحميل قائمة المزوّدين الإدارية (API 067)؛ المعروض الآن أرصدة المورّدين (API 065) وقد تنقصه حقول إدارية.');
       } catch (err2) {
         setError(errorText(err2, lang, 'تعذر تحميل قائمة المزوّدين من الخادم.'));
       }
@@ -68,7 +70,7 @@ export function ProvidersPage({ onNavigate, searchQuery = '', onSearchChange }) 
     });
   }, [suppliers, serviceFilter, statusFilter, searchQuery]);
 
-  const canEdit = can('supplier.topup');
+  const canEdit = can('supplier.manage');
 
   return (
     <div id="catalog-view" className="ops-page">

@@ -60,9 +60,11 @@ export interface BookingRecord {
 export interface BookingItem extends Partial<BookingRecord> {
   id: number | string;
   customer?: BookingCustomer | string;
-  service?: 'flight' | 'hotel' | 'package' | 'car' | 'transfer' | 'tour';
+  // Raw server value; '' when the server sent none (never invented).
+  service?: string;
   route?: string;
-  status?: 'draft' | 'awaiting' | 'processing' | 'confirmed' | 'issued' | 'cancelled';
+  // Mapped UI status; unknown server states pass through unchanged.
+  status?: string;
   payment_status?: 'unpaid' | 'partial' | 'paid' | 'refunded';
   pricing?: BookingPricing;
   amount?: number;
@@ -97,27 +99,52 @@ export interface ListBookingsData {
   total?: number;
 }
 
+/** API 039 passenger_details element (no phone/passport). */
+export interface BookingPassengerDetail {
+  first_name: string;
+  last_name: string;
+  nationality: string;
+  date_of_birth: string;
+  gender: 'male' | 'female';
+  relationship: 'self' | 'spouse';
+}
+
+/**
+ * API 039 (amended contract) create payload. Per service_type:
+ * - hotel:    customer_id, quantity (rooms), adults, children,
+ *             hotel_rate_id (only, no service_id), checkin, checkout,
+ *             passenger_details
+ * - package:  customer_id, quantity = adults + children, adults, children,
+ *             service_id, service_option_id, passenger_details
+ * - tour:     customer_id, quantity = adults + children, adults, children,
+ *             service_id, departure_at (ISO with offset), passenger_details
+ * - car:      customer_id, quantity, adults, children, service_id,
+ *             car_city, car_trip_type, passenger_details
+ *             (+ car_rate_id when available, return_at for roundtrip)
+ * - transfer: customer_id, quantity, adults, children, service_id,
+ *             departure_at (ISO with offset), passenger_details
+ * passenger_details has exactly adults + children entries.
+ * request_key or the Idempotency-Key header is required; createBooking
+ * always sends both with the same value.
+ */
 export interface CreateBookingPayload {
-  service_type: 'hotel' | 'package' | 'car' | 'transfer' | 'tour';
-  service_id?: number;
-  service_option_id?: number;
-  hotel_rate_id?: number;
-  checkin?: string;
-  checkout?: string;
+  service_type: 'hotel' | 'package' | 'tour' | 'car' | 'transfer';
+  customer_id?: number;
   quantity?: number;
   adults?: number;
   children?: number;
+  hotel_rate_id?: number;
+  checkin?: string;
+  checkout?: string;
+  service_id?: number;
+  service_option_id?: number;
   departure_at?: string;
-  return_at?: string;
-  request_key?: string;
-  customer_id?: number;
   car_city?: string;
   car_trip_type?: 'pickup' | 'roundtrip';
   car_rate_id?: number;
-  luggage_count?: number;
-  extra_beds?: number;
-  coupon_code?: string;
-  passenger_details?: Array<Record<string, unknown>>;
+  return_at?: string;
+  passenger_details?: BookingPassengerDetail[];
+  request_key?: string;
 }
 
 export interface UpdateBookingPayload {
@@ -195,13 +222,17 @@ export const bookingsApi = {
       cancelled: 'cancelled',
     };
 
-    const status = stateMap[record.state] || 'awaiting';
-    const isPaid = (record.due_iqd === 0 && (record.total_iqd || 0) > 0) || (record.collected_iqd || 0) >= (record.total_iqd || 0);
+    // Unknown server states stay visible as-is instead of being
+    // silently relabelled "awaiting".
+    const status = stateMap[record.state] || record.state || 'awaiting';
+    const isPaid = (record.total_iqd || 0) > 0 && ((record.due_iqd === 0) || (record.collected_iqd || 0) >= (record.total_iqd || 0));
 
-    const rawDate = (record as any).created_at || (record as any).create_date || (record as any).at || record.fx_date || (record as any).date || '';
-    const date = typeof rawDate === 'string' && rawDate.length >= 10 ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    // BookingRecord documents no created_at, and fx_date is the FX
+    // snapshot date — not when the booking was made. Never invent today.
+    const rawDate = (record as any).created_at || (record as any).create_date || '';
+    const date = typeof rawDate === 'string' && rawDate.length >= 10 ? rawDate.slice(0, 10) : '';
 
-    const customerName = record.customer_name || (record as any).name || (record.customer_id ? `عميل #${record.customer_id}` : `عميل #${record.id}`);
+    const customerName = record.customer_name || (record as any).name || (record.customer_id ? `عميل #${record.customer_id}` : 'عميل غير محدد');
 
     return {
       ...record,
@@ -209,7 +240,7 @@ export const bookingsApi = {
       rawId: bookingRawIdOf(record.id) ?? record.id,
       customer: customerName,
       phone: record.customer_phone || (record as any).phone || '',
-      service: record.service_type || 'hotel',
+      service: record.service_type || '',
       route: (record as any).route || record.reference || `طلب #${record.id}`,
       detail: (record as any).detail || `خدمة ${record.service_type || 'سياحية'}`,
       date,
@@ -224,6 +255,8 @@ export const bookingsApi = {
         total: record.total_iqd || 0,
         currency: 'IQD',
         cost: record.supplier_cost_usd ?? null,
+        // Supplier cost is USD; the booking total is IQD. Never mix them.
+        costCurrency: 'USD',
         paid: record.collected_iqd || 0,
         balance: record.due_iqd || 0,
       },
@@ -310,17 +343,32 @@ export const bookingsApi = {
       'Idempotency-Key': requestKey,
     };
 
-    // API 039 schema fields only (additionalProperties: false).
-    const allowed = [
-      'service_type', 'service_id', 'service_option_id', 'hotel_rate_id',
-      'checkin', 'checkout', 'quantity', 'adults', 'children', 'departure_at',
-      'return_at', 'customer_id', 'car_city', 'car_trip_type', 'car_rate_id',
-      'luggage_count', 'extra_beds', 'coupon_code', 'passenger_details',
-    ] as const;
+    // Amended API 039 contract: only the fields listed for this
+    // service_type are sent, whatever the caller passed.
+    const common = ['service_type', 'customer_id', 'quantity', 'adults', 'children', 'passenger_details'] as const;
+    const fieldsByType: Record<CreateBookingPayload['service_type'], readonly string[]> = {
+      hotel: [...common, 'hotel_rate_id', 'checkin', 'checkout'],
+      package: [...common, 'service_id', 'service_option_id'],
+      tour: [...common, 'service_id', 'departure_at'],
+      car: [...common, 'service_id', 'car_city', 'car_trip_type', 'car_rate_id', 'return_at'],
+      transfer: [...common, 'service_id', 'departure_at'],
+    };
+    const allowed = fieldsByType[payload.service_type] || common;
     const body: Record<string, unknown> = { request_key: requestKey };
     for (const key of allowed) {
-      const value = payload[key];
+      const value = payload[key as keyof CreateBookingPayload];
       if (value !== undefined && value !== '') body[key] = value;
+    }
+    // passenger_details elements carry only the six contract fields.
+    if (Array.isArray(body.passenger_details)) {
+      body.passenger_details = (body.passenger_details as Array<Record<string, unknown>>).map(passenger => ({
+        first_name: passenger.first_name,
+        last_name: passenger.last_name,
+        nationality: passenger.nationality,
+        date_of_birth: passenger.date_of_birth,
+        gender: passenger.gender,
+        relationship: passenger.relationship,
+      }));
     }
 
     const res = await fetchWithAuth(`${baseUrl}/api/v1/bookings`, {

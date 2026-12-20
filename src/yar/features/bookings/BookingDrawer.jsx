@@ -52,6 +52,20 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   useEffect(() => {
     if (remoteRecord) setAssignedId(remoteRecord.assigned_to == null ? '' : String(remoteRecord.assigned_to));
   }, [remoteRecord]);
+  useEffect(() => {
+    if (!remoteRecord) return;
+    const details = remoteRecord.service_details && typeof remoteRecord.service_details === 'object'
+      ? remoteRecord.service_details
+      : {};
+    const text = value => (value === false || value == null ? '' : String(value));
+    setOpsForm({
+      route_description: text(remoteRecord.route_description),
+      provider_reference: text(remoteRecord.provider_reference),
+      operational_note: text(details.operational_note),
+      pickup_note: text(details.pickup_note),
+      dropoff_note: text(details.dropoff_note),
+    });
+  }, [remoteRecord]);
 
   // State transition
   const allowedTransitions = useMemo(() => {
@@ -95,18 +109,19 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
   // API 158 operational edit (route/provider reference/notes).
   const handleSaveOperational = async e => {
     e.preventDefault();
-    const payload = {};
-    if (opsForm.route_description.trim()) payload.route_description = opsForm.route_description.trim();
-    if (opsForm.provider_reference.trim()) payload.provider_reference = opsForm.provider_reference.trim();
-    const serviceDetails = {};
-    if (opsForm.operational_note.trim()) serviceDetails.operational_note = opsForm.operational_note.trim();
-    if (opsForm.pickup_note.trim()) serviceDetails.pickup_note = opsForm.pickup_note.trim();
-    if (opsForm.dropoff_note.trim()) serviceDetails.dropoff_note = opsForm.dropoff_note.trim();
-    if (Object.keys(serviceDetails).length) payload.service_details = serviceDetails;
-    if (!Object.keys(payload).length) {
-      toast({ ar: 'اكتب قيمة واحدة على الأقل قبل الحفظ.', en: 'Enter at least one value before saving.' });
-      return;
-    }
+    const currentDetails = remoteRecord?.service_details && typeof remoteRecord.service_details === 'object'
+      ? remoteRecord.service_details
+      : {};
+    const payload = {
+      route_description: opsForm.route_description.trim(),
+      provider_reference: opsForm.provider_reference.trim(),
+      service_details: {
+        ...currentDetails,
+        operational_note: opsForm.operational_note.trim(),
+        pickup_note: opsForm.pickup_note.trim(),
+        dropoff_note: opsForm.dropoff_note.trim(),
+      },
+    };
     setOpsSaving(true);
     try {
       setRemoteRecord(await bookingsApi.updateBooking(booking.rawId, payload));
@@ -160,7 +175,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
         setRemoteTimeline(await bookingsApi.getTimeline(booking.rawId));
         window.dispatchEvent(new CustomEvent('yar:bookings-updated'));
         toast({
-          ar: `تم تحديث حالة الحجز على الخادم إلى ${({ confirmed: 'مؤكد', ...M.statuses })[targetStatus] || targetStatus}.`,
+          ar: `تم تحديث حالة الحجز على الخادم إلى ${(M.statuses)[targetStatus] || targetStatus}.`,
           en: `Booking status updated on the server to ${({ confirmed: 'Confirmed', awaiting: 'Awaiting follow-up', processing: 'Processing', issued: 'Confirmed / Issued', cancelled: 'Cancelled' })[targetStatus] || targetStatus}.`,
         });
         return;
@@ -209,7 +224,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
           <span style={{ fontSize: 12, color: 'var(--muted)', direction: 'ltr' }}>{booking.id}</span>
         </div>
         <div style={{ display: 'flex', gap: 6, margin: '6px 0', alignItems: 'center' }}>
-          <span className={`status ${booking.status}`}>{({ confirmed: 'مؤكد', ...M.statuses })[booking.status] || booking.status}</span>
+          <span className={`status ${booking.status}`}>{(M.statuses)[booking.status] || booking.status}</span>
           <span className={`payment-status ${pStatus}`}>
             <span className="tiny-dot"></span>
             {{ paid: 'مدفوع', pending: 'بانتظار الدفع', review: 'قيد المراجعة' }[pStatus] || pStatus}
@@ -279,7 +294,7 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
               <span>الإجراء التالي</span>
               <select value={targetStatus} onChange={e => setTargetStatus(e.target.value)}>
                 {allowedTransitions.map(s => (
-                  <option key={s} value={s}>{({ confirmed: 'مؤكد', ...M.statuses })[s] || s}</option>
+                  <option key={s} value={s}>{(M.statuses)[s] || s}</option>
                 ))}
               </select>
             </label>
@@ -315,6 +330,32 @@ export function BookingDrawer({ bookingId, onOpenFinance, onNavigate }) {
               {submitting ? 'جاري التنفيذ...' : isRemoteBooking ? 'تطبيق الإجراء على الخادم' : 'تطبيق الإجراء المحلي'}
             </button>
           </form>
+        </section>
+      )}
+
+      {Array.isArray(booking.passenger_details) && booking.passenger_details.length > 0 && (
+        <section className="ops-section">
+          <h3>بيانات المسافرين</h3>
+          <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, lineHeight: 1.9 }}>
+            {booking.passenger_details.map((passenger, index) => {
+              const name = passenger?.name
+                || [passenger?.first_name, passenger?.last_name].filter(Boolean).join(' ')
+                || '—';
+              const extras = [
+                passenger?.phone,
+                passenger?.nationality,
+                passenger?.date_of_birth,
+                passenger?.gender,
+                passenger?.relationship,
+              ].filter(Boolean);
+              return (
+                <li key={index}>
+                  <strong>{name}</strong>
+                  {extras.length > 0 && <span style={{ color: 'var(--muted)' }}> · {extras.join(' · ')}</span>}
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 

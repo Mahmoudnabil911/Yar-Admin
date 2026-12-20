@@ -8,7 +8,7 @@ import { useToast } from '../../components/ui/Toast';
 import { bookingsApi } from '../../services/api/bookingsApi';
 import { reportsApi } from '../../services/api/reportsApi';
 
-const statusLabels = { ...M.statuses, confirmed: 'مؤكد', issued: 'مؤكد' };
+const statusLabels = M.statuses;
 const amount = value => new Intl.NumberFormat('en-US').format(Number(value) || 0);
 
 export function ReportsPage({ searchQuery = '', onSearchChange }) {

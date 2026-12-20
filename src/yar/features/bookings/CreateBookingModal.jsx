@@ -18,6 +18,29 @@ function toLocalDateInput(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+// API 039 passenger_details element; name/date_of_birth/gender are entered
+// by the user (never invented), nationality/relationship have the
+// contract defaults and stay editable.
+function emptyPassenger(index) {
+  return {
+    first_name: '',
+    last_name: '',
+    nationality: 'IQ',
+    date_of_birth: '',
+    gender: '',
+    relationship: index === 0 ? 'self' : 'spouse',
+  };
+}
+
+// datetime-local value -> ISO with the Asia/Baghdad offset (+03:00),
+// as API 039 requires for departure_at/return_at.
+function toBaghdadIso(value) {
+  const v = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return `${v}:00+03:00`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(v)) return `${v}+03:00`;
+  return v;
+}
+
 export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
@@ -33,6 +56,9 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
   const [optionsList, setOptionsList] = useState([]);
   const [carCityRates, setCarCityRates] = useState([]);
   const [roomsList, setRoomsList] = useState([]);
+  const [hotelsList, setHotelsList] = useState([]);
+  const [carCity, setCarCity] = useState('');
+  const [carTripType, setCarTripType] = useState('pickup');
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
   const [roomRatesError, setRoomRatesError] = useState('');
   const [catalogLoadError, setCatalogLoadError] = useState('');
@@ -65,11 +91,8 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
   const [quantity, setQuantity] = useState(1);
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
-  const [leadName, setLeadName] = useState('');
-  const [leadPhone, setLeadPhone] = useState('');
-  const [couponCode, setCouponCode] = useState('');
-  const [luggageCount, setLuggageCount] = useState(0);
-  const [extraBeds, setExtraBeds] = useState(0);
+  // One passenger_details entry per traveller (adults + children).
+  const [passengers, setPassengers] = useState(() => [emptyPassenger(0), emptyPassenger(1)]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -82,17 +105,18 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
     async function loadBackendData() {
       setIsLoadingCatalog(true);
       try {
-        const [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes] = await Promise.allSettled([
+        const [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes, hotelsRes] = await Promise.allSettled([
           audienceApi.getCustomers({ limit: 100, offset: 0, active: true }),
           catalogAdminApi.getRoomRates(),
           catalogAdminApi.getServices(),
           catalogAdminApi.getServiceOptions(),
           catalogAdminApi.getCarCityRates(),
           catalogAdminApi.getRooms(),
+          catalogAdminApi.getHotels(),
         ]);
 
         if (!cancelled) {
-          const failures = [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes].filter(result => result.status === 'rejected');
+          const failures = [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes, hotelsRes].filter(result => result.status === 'rejected');
           setCatalogLoadError(failures.length ? 'تعذر تحميل بعض بيانات العملاء أو الخدمات. أعد المحاولة قبل إنشاء الحجز.' : '');
           if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value?.items)) {
             const verifiedCustomers = usersRes.value.items.filter(user => user.verified === true && user.active !== false);
@@ -121,6 +145,9 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
           if (roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value?.items)) {
             setRoomsList(roomsRes.value.items);
           }
+          if (hotelsRes.status === 'fulfilled' && Array.isArray(hotelsRes.value?.items)) {
+            setHotelsList(hotelsRes.value.items);
+          }
         }
       } catch (err) {
         console.warn('Could not load backend options:', err);
@@ -133,6 +160,18 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
     return () => { cancelled = true; };
   }, [isModalOpen]);
 
+  useEffect(() => {
+    const count = Math.max(1, (Number(adults) || 0) + (Number(children) || 0));
+    setPassengers(current => {
+      if (current.length === count) return current;
+      if (current.length > count) return current.slice(0, count);
+      return [
+        ...current,
+        ...Array.from({ length: count - current.length }, (_, i) => emptyPassenger(current.length + i)),
+      ];
+    });
+  }, [adults, children]);
+
   // Update selected serviceId when serviceType changes
   useEffect(() => {
     const matching = servicesList.filter(s => s.service_type === serviceType && s.active !== false && s.published !== false);
@@ -140,6 +179,12 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
   }, [serviceType, servicesList]);
 
   if (!isModalOpen) return null;
+
+  const updatePassenger = (index, field, value) => {
+    setPassengers(current => current.map((passenger, i) => (
+      i === index ? { ...passenger, [field]: value } : passenger
+    )));
+  };
 
   const handleReloadRoomRates = async () => {
     setIsLoadingCatalog(true);
@@ -162,82 +207,143 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
     setIsSubmitting(true);
 
     try {
-      if (serviceType !== 'hotel' && !leadName.trim()) throw new Error('اكتب اسم المسافر الرئيسي.');
-      if (serviceType !== 'hotel' && !/^(?:\+964|00964|0)?7\d{9}$/.test(leadPhone.replace(/[\s-]/g, ''))) {
-        throw new Error('اكتب رقم موبايل عراقي صحيح للمسافر الرئيسي: 11 رقمًا يبدأ بـ 07.');
+      const adultsCount = Number(adults);
+      const childrenCount = Number(children);
+      if (!Number.isInteger(adultsCount) || adultsCount < 1) {
+        throw new Error('عدد البالغين يجب أن يكون 1 على الأقل.');
       }
-      const payload = {
-        service_type: serviceType,
-        passenger_details: [{ name: leadName.trim(), phone: leadPhone.trim() }],
-        ...(couponCode.trim() ? { coupon_code: couponCode.trim() } : {}),
-        ...(Number(luggageCount) > 0 ? { luggage_count: Number(luggageCount) } : {}),
-        ...(serviceType === 'hotel' && Number(extraBeds) > 0
-          ? { extra_beds: Number(extraBeds) }
-          : {}),
-        quantity: Math.max(1, Number(quantity) || 1),
-        adults: Math.max(1, Number(adults) || 1),
-        children: Math.max(0, Number(children) || 0),
-      };
+      if (!Number.isInteger(childrenCount) || childrenCount < 0) {
+        throw new Error('عدد الأطفال لا يمكن أن يكون سالباً.');
+      }
 
-      if (customerId && customerId.trim()) {
-        const parsedCust = parseInt(customerId.trim(), 10);
-        if (!isNaN(parsedCust) && parsedCust > 0) {
-          if (!usersList.some(user => String(user.id) === String(parsedCust))) {
-            throw new Error('اختر عميلاً موثقاً من القائمة أو اترك الحقل فارغاً.');
-          }
-          payload.customer_id = parsedCust;
-        }
+      // customer_id is required for a staff booking (API 039).
+      const parsedCustomerId = parseInt(String(customerId || '').trim(), 10);
+      if (!customerId || Number.isNaN(parsedCustomerId) || parsedCustomerId <= 0
+        || !usersList.some(user => String(user.id) === String(parsedCustomerId))) {
+        throw new Error('اختر عميلاً موثقاً من القائمة؛ رقم العميل (customer_id) مطلوب لحجز الموظف ولا يمكن الحفظ بدونه.');
       }
+
+      // passenger_details: exactly adults + children entries, each with
+      // first_name, last_name, nationality, date_of_birth, gender and
+      // relationship. No phone/passport, no invented values.
+      const travellerCount = adultsCount + childrenCount;
+      if (passengers.length !== travellerCount) {
+        throw new Error('عدد بيانات المسافرين يجب أن يساوي عدد البالغين + الأطفال.');
+      }
+      const passengerDetails = passengers.map((passenger, index) => {
+        const label = `المسافر ${index + 1}`;
+        const firstName = passenger.first_name.trim();
+        const lastName = passenger.last_name.trim();
+        const nationality = passenger.nationality.trim().toUpperCase();
+        const dateOfBirth = passenger.date_of_birth.trim();
+        if (!firstName) throw new Error(`${label}: اكتب الاسم الأول.`);
+        if (!lastName) throw new Error(`${label}: اكتب اسم العائلة.`);
+        const dobParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOfBirth);
+        const dobDate = dobParts
+          ? new Date(Date.UTC(Number(dobParts[1]), Number(dobParts[2]) - 1, Number(dobParts[3])))
+          : null;
+        if (!dobDate
+          || dobDate.getUTCFullYear() !== Number(dobParts[1])
+          || dobDate.getUTCMonth() !== Number(dobParts[2]) - 1
+          || dobDate.getUTCDate() !== Number(dobParts[3])
+          || dateOfBirth > toLocalDateInput(new Date())) {
+          throw new Error(`${label}: اكتب تاريخ ميلاد صحيحاً بصيغة YYYY-MM-DD ولا يكون في المستقبل.`);
+        }
+        if (passenger.gender !== 'male' && passenger.gender !== 'female') {
+          throw new Error(`${label}: اختر الجنس.`);
+        }
+        if (!/^[A-Z]{2}$/.test(nationality)) {
+          throw new Error(`${label}: اكتب الجنسية برمز من حرفين مثل IQ.`);
+        }
+        if (passenger.relationship !== 'self' && passenger.relationship !== 'spouse') {
+          throw new Error(`${label}: اختر العلاقة (self أو spouse).`);
+        }
+        return {
+          first_name: firstName,
+          last_name: lastName,
+          nationality,
+          date_of_birth: dateOfBirth,
+          gender: passenger.gender,
+          relationship: passenger.relationship,
+        };
+      });
+
+      const base = {
+        service_type: serviceType,
+        customer_id: parsedCustomerId,
+        adults: adultsCount,
+        children: childrenCount,
+        passenger_details: passengerDetails,
+      };
+      let payload;
 
       if (serviceType === 'hotel') {
         if (!roomRates.some(rate => String(rate.id) === String(hotelRateId))) throw new Error('اختر سعر غرفة موجوداً من القائمة أو أعد تحميل أسعار الغرف.');
         if (!checkin || !checkout) throw new Error('يرجى تحديد تاريخ الوصول والمغادرة.');
         if (checkin >= checkout) throw new Error('تاريخ المغادرة يجب أن يكون بعد تاريخ الوصول.');
-
-        // API 039 documented hotel body: rate + dates + counts only.
-        delete payload.passenger_details;
-        payload.hotel_rate_id = parseInt(hotelRateId, 10);
-        payload.checkin = checkin;
-        payload.checkout = checkout;
-      } else {
+        // Hotel: hotel_rate_id only (no service_id/service_option_id),
+        // quantity = number of rooms, checkin/checkout dates.
+        payload = {
+          ...base,
+          quantity: Math.max(1, Number(quantity) || 1),
+          hotel_rate_id: parseInt(hotelRateId, 10),
+          checkin,
+          checkout,
+        };
+      } else if (serviceType === 'package') {
+        if (!serviceId) throw new Error('يرجى اختيار الخدمة المطلوبة.');
+        if (!serviceOptionId) throw new Error('يرجى اختيار خيار الباقة (service_option_id مطلوب لحجز الباقة).');
+        const chosenOption = optionsList.find(o => String(o.id) === String(serviceOptionId));
+        if (!chosenOption || String(chosenOption.service_id) !== String(serviceId)) {
+          throw new Error('الخيار المحدد لا يتبع الخدمة المختارة؛ أعد اختيار الخيار.');
+        }
+        // Package: quantity = adults + children, no dates in the contract.
+        payload = {
+          ...base,
+          quantity: travellerCount,
+          service_id: parseInt(serviceId, 10),
+          service_option_id: parseInt(serviceOptionId, 10),
+        };
+      } else if (serviceType === 'tour') {
         if (!serviceId) throw new Error('يرجى اختيار الخدمة المطلوبة.');
         if (!departureAt) throw new Error('يرجى تحديد موعد الانطلاق.');
-        if (returnAt && returnAt <= departureAt) {
-          throw new Error('موعد العودة يجب أن يكون بعد موعد الانطلاق.');
+        // Tour: quantity = adults + children, departure_at ISO +03:00.
+        payload = {
+          ...base,
+          quantity: travellerCount,
+          service_id: parseInt(serviceId, 10),
+          departure_at: toBaghdadIso(departureAt),
+        };
+      } else if (serviceType === 'car') {
+        if (!serviceId) throw new Error('يرجى اختيار الخدمة المطلوبة.');
+        const service = servicesList.find(item => String(item.id) === String(serviceId));
+        const serviceRates = carCityRates.filter(item => String(item.service_id) === String(serviceId));
+        const rate = serviceRates.find(item => String(item.city) === String(carCity))
+          || (serviceRates.length === 1 ? serviceRates[0] : null);
+        if (!rate && !service?.city) throw new Error('لا يوجد سعر مدينة مسجل لهذه السيارة؛ أضف سعر مدينة أولاً.');
+        if (!rate && serviceRates.length > 1) throw new Error('اختر مدينة السيارة من القائمة.');
+        if (carTripType === 'roundtrip' && !returnAt) {
+          throw new Error('يرجى تحديد موعد العودة لرحلة الذهاب والعودة.');
         }
-
-        payload.service_id = parseInt(serviceId, 10);
-        payload.departure_at = departureAt;
-        if (serviceOptionId && serviceOptionId.trim()) {
-          payload.service_option_id = parseInt(serviceOptionId, 10);
-        }
-        if (returnAt && returnAt.trim()) {
-          payload.return_at = returnAt;
-        }
-        if (serviceType === 'package' || serviceType === 'tour') {
-          // Pricing core requires checkin/checkout dates for packages and tours;
-          // departure_at alone is rejected with 400.
-          const option = optionsList.find(o => String(o.id) === String(serviceOptionId));
-          const nights = Math.max(1, Number(option?.nights) || 1);
-          const start = new Date(`${departureAt.slice(0, 10)}T00:00:00`);
-          const end = new Date(start);
-          end.setDate(end.getDate() + nights);
-          payload.checkin = toLocalDateInput(start);
-          payload.checkout = toLocalDateInput(end);
-        }
-        if (serviceType === 'car') {
-          const service = servicesList.find(item => String(item.id) === String(serviceId));
-          const rate = carCityRates.find(item => String(item.service_id) === String(serviceId));
-          if (!rate && !service?.city) throw new Error('لا يوجد سعر مدينة مسجل لهذه السيارة؛ أضف سعر مدينة أولاً.');
-          payload.car_city = rate?.city || service.city;
-          payload.car_trip_type = returnAt ? 'roundtrip' : 'pickup';
-          if (rate) payload.car_rate_id = rate.id;
-          payload.checkin = departureAt.slice(0, 10);
-          payload.checkout = returnAt ? returnAt.slice(0, 10) : toLocalDateInput(new Date(new Date(`${departureAt.slice(0, 10)}T00:00:00`).getTime() + 86400000));
-          if (payload.checkout <= payload.checkin) {
-            payload.checkout = toLocalDateInput(new Date(new Date(`${payload.checkin}T00:00:00`).getTime() + 86400000));
-          }
-        }
+        payload = {
+          ...base,
+          quantity: Math.max(1, Number(quantity) || 1),
+          service_id: parseInt(serviceId, 10),
+          car_city: rate?.city || service.city,
+          car_trip_type: carTripType,
+          ...(rate ? { car_rate_id: rate.id } : {}),
+          ...(carTripType === 'roundtrip' ? { return_at: toBaghdadIso(returnAt) } : {}),
+        };
+      } else {
+        // transfer
+        if (!serviceId) throw new Error('يرجى اختيار الخدمة المطلوبة.');
+        if (!departureAt) throw new Error('يرجى تحديد موعد الانطلاق.');
+        payload = {
+          ...base,
+          quantity: Math.max(1, Number(quantity) || 1),
+          service_id: parseInt(serviceId, 10),
+          departure_at: toBaghdadIso(departureAt),
+        };
       }
 
       // Execute live creation via API 039
@@ -303,12 +409,13 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
 
           {/* Customer Dropdown */}
           <label className="ops-field wide">
-            <span>حساب العميل (اختياري)</span>
+            <span>حساب العميل الموثق<span className="required-mark">*</span></span>
             <select
               value={customerId}
               onChange={e => setCustomerId(e.target.value)}
+              required
             >
-              <option value="">حجز مباشر باسم الإدارة (افتراضي)</option>
+              <option value="">-- اختر عميلاً موثقاً --</option>
               {usersList.map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}
@@ -316,7 +423,7 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
               ))}
             </select>
             <small style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4 }}>
-              يمكنك اختيار حساب عميل مسجل، أو تركه باسم الإدارة.
+              رقم العميل (customer_id) مطلوب لحجز الموظف، ولا يمكن الحفظ بدونه.
             </small>
           </label>
 
@@ -335,11 +442,23 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
                     required
                   >
                     <option value="">-- اختر الغرفة من القائمة --</option>
-                    {roomRates.map(r => (
-                      <option key={r.id} value={r.id}>
-                        {r.name || 'غرفة فندقية'} {r.price_usd ? `(${r.price_usd} دولار)` : ''}
-                      </option>
-                    ))}
+                    {roomRates.map(r => {
+                      const room = roomsList.find(item => String(item.id) === String(r.room_id));
+                      const hotel = hotelsList.find(item => String(item.id) === String(room?.hotel_id));
+                      const parts = [
+                        hotel?.name,
+                        room?.name,
+                        r.name || 'خطة سعر',
+                        r.meal_plan ? String(r.meal_plan).toUpperCase() : null,
+                        r.date_from && r.date_to ? `${r.date_from} ← ${r.date_to}` : null,
+                        r.price_usd ? `${r.price_usd} دولار` : null,
+                      ].filter(Boolean);
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {parts.join(' · ')}
+                        </option>
+                      );
+                    })}
                   </select>
                 ) : (
                   <div>
@@ -384,7 +503,7 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
                 {matchingServices.length > 0 ? (
                   <select
                     value={serviceId}
-                    onChange={e => setServiceId(e.target.value)}
+                    onChange={e => { setServiceId(e.target.value); setServiceOptionId(''); setCarCity(''); }}
                     required
                   >
                     <option value="">-- اختر الخدمة من القائمة --</option>
@@ -403,15 +522,17 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
                 )}
               </div>
 
-              {/* Service Option Dropdown */}
+              {/* Service Option Dropdown: package only, required by API 039 */}
+              {serviceType === 'package' && (
               <label className="ops-field wide">
-                <span>الخيارات الإضافية (اختياري)</span>
+                <span>خيار الباقة<span className="required-mark">*</span></span>
                 {matchingOptions.length > 0 ? (
                   <select
                     value={serviceOptionId}
                     onChange={e => setServiceOptionId(e.target.value)}
+                    required
                   >
-                    <option value="">بدون خيارات إضافية (افتراضي)</option>
+                    <option value="">-- اختر خيار الباقة --</option>
                     {matchingOptions.map(o => (
                       <option key={o.id} value={o.id}>
                         {o.name} {o.price_usd ? `(+${o.price_usd} دولار)` : ''}
@@ -419,44 +540,78 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
                     ))}
                   </select>
                 ) : (
-                  <span className="ops-note">لا توجد خيارات نشطة لهذه الخدمة.</span>
+                  <span className="ops-note">لا توجد خيارات نشطة لهذه الباقة، وخيار الباقة مطلوب لإنشاء الحجز.</span>
                 )}
               </label>
+              )}
 
-              <label className="ops-field">
-                <span>موعد الانطلاق<span className="required-mark">*</span></span>
-                <input
-                  type="datetime-local"
-                  value={departureAt}
-                  onChange={e => setDepartureAt(e.target.value)}
-                  required
-                />
-              </label>
+              {serviceType === 'car' && (
+                <>
+                  <label className="ops-field">
+                    <span>مدينة السيارة<span className="required-mark">*</span></span>
+                    <select value={carCity} onChange={e => setCarCity(e.target.value)}>
+                      <option value="">-- اختر المدينة --</option>
+                      {Array.from(new Set(
+                        carCityRates
+                          .filter(rate => String(rate.service_id) === String(serviceId))
+                          .map(rate => rate.city)
+                          .filter(Boolean),
+                      )).map(city => (
+                        <option key={city} value={city}>{city}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="ops-field">
+                    <span>نوع الرحلة<span className="required-mark">*</span></span>
+                    <select value={carTripType} onChange={e => setCarTripType(e.target.value)}>
+                      <option value="pickup">استقبال / توصيل (pickup)</option>
+                      <option value="roundtrip">ذهاب وعودة (roundtrip)</option>
+                    </select>
+                  </label>
+                </>
+              )}
 
-              <label className="ops-field">
-                <span>موعد العودة (اختياري)</span>
-                <input
-                  type="datetime-local"
-                  value={returnAt}
-                  min={departureAt || undefined}
-                  onChange={e => setReturnAt(e.target.value)}
-                />
-              </label>
+              {(serviceType === 'tour' || serviceType === 'transfer') && (
+                <label className="ops-field">
+                  <span>موعد الانطلاق (بتوقيت بغداد)<span className="required-mark">*</span></span>
+                  <input
+                    type="datetime-local"
+                    value={departureAt}
+                    onChange={e => setDepartureAt(e.target.value)}
+                    required
+                  />
+                </label>
+              )}
+
+              {serviceType === 'car' && carTripType === 'roundtrip' && (
+                <label className="ops-field">
+                  <span>موعد العودة (بتوقيت بغداد)<span className="required-mark">*</span></span>
+                  <input
+                    type="datetime-local"
+                    value={returnAt}
+                    onChange={e => setReturnAt(e.target.value)}
+                    required
+                  />
+                </label>
+              )}
             </>
           )}
 
-          {/* Counts */}
-          <label className="ops-field">
-            <span>{serviceType === 'hotel' ? 'عدد الغرف' : 'الكمية'}<span className="required-mark">*</span></span>
-            <NumberInput
-              allowDecimals={false}
-              min="1"
-              max="20"
-              value={quantity}
-              onChange={e => setQuantity(Number(e.target.value))}
-              required
-            />
-          </label>
+          {/* Counts: quantity is rooms (hotel) or units (car/transfer);
+              package/tour quantity is derived as adults + children. */}
+          {(serviceType === 'hotel' || serviceType === 'car' || serviceType === 'transfer') && (
+            <label className="ops-field">
+              <span>{serviceType === 'hotel' ? 'عدد الغرف' : 'الكمية'}<span className="required-mark">*</span></span>
+              <NumberInput
+                allowDecimals={false}
+                min="1"
+                max="20"
+                value={quantity}
+                onChange={e => setQuantity(Number(e.target.value))}
+                required
+              />
+            </label>
+          )}
 
           <label className="ops-field">
             <span>عدد البالغين<span className="required-mark">*</span></span>
@@ -471,30 +626,6 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
           </label>
 
           <label className="ops-field">
-            <span>اسم المسافر الرئيسي<span className="required-mark">*</span></span>
-            <input type="text" value={leadName} onChange={e => setLeadName(e.target.value)} placeholder="مثال: أحمد علي" required />
-          </label>
-
-          <label className="ops-field">
-            <span>موبايل المسافر الرئيسي<span className="required-mark">*</span></span>
-            <input type="tel" dir="ltr" value={leadPhone} onChange={e => setLeadPhone(e.target.value)} placeholder="07700000000" required />
-          </label>
-          <label className="ops-field">
-            <span>كود الخصم (اختياري)</span>
-            <input dir="ltr" value={couponCode} onChange={e => setCouponCode(e.target.value)} />
-          </label>
-          <label className="ops-field">
-            <span>عدد الحقائب</span>
-            <NumberInput allowDecimals={false} min="0" value={luggageCount} onChange={e => setLuggageCount(Number(e.target.value))} />
-          </label>
-          {serviceType === 'hotel' && (
-            <label className="ops-field">
-              <span>أسرّة إضافية</span>
-              <NumberInput allowDecimals={false} min="0" value={extraBeds} onChange={e => setExtraBeds(Number(e.target.value))} />
-            </label>
-          )}
-
-          <label className="ops-field wide">
             <span>عدد الأطفال</span>
             <NumberInput
               allowDecimals={false}
@@ -505,13 +636,61 @@ export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess
             />
           </label>
 
+          {/* Passenger details: one entry per traveller (adults + children) */}
+          <div className="ops-field wide">
+            <span style={{ fontWeight: 600 }}>
+              بيانات المسافرين ({passengers.length})<span className="required-mark">*</span>
+            </span>
+            <small style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4, display: 'block' }}>
+              لكل مسافر: الاسم الأول واسم العائلة وتاريخ الميلاد والجنس إلزامية، والجنسية افتراضياً IQ والعلاقة افتراضياً self للأول وspouse للباقين، ويمكن تعديلهما.
+            </small>
+            {passengers.map((passenger, index) => (
+              <fieldset key={index} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginTop: 12 }}>
+                <legend style={{ fontSize: 12, fontWeight: 600, padding: '0 6px' }}>المسافر {index + 1}</legend>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                  <label className="ops-field">
+                    <span>الاسم الأول<span className="required-mark">*</span></span>
+                    <input type="text" value={passenger.first_name} onChange={e => updatePassenger(index, 'first_name', e.target.value)} required />
+                  </label>
+                  <label className="ops-field">
+                    <span>اسم العائلة<span className="required-mark">*</span></span>
+                    <input type="text" value={passenger.last_name} onChange={e => updatePassenger(index, 'last_name', e.target.value)} required />
+                  </label>
+                  <label className="ops-field">
+                    <span>تاريخ الميلاد<span className="required-mark">*</span></span>
+                    <input type="date" value={passenger.date_of_birth} onChange={e => updatePassenger(index, 'date_of_birth', e.target.value)} required />
+                  </label>
+                  <label className="ops-field">
+                    <span>الجنس<span className="required-mark">*</span></span>
+                    <select value={passenger.gender} onChange={e => updatePassenger(index, 'gender', e.target.value)} required>
+                      <option value="">-- اختر الجنس --</option>
+                      <option value="male">ذكر (male)</option>
+                      <option value="female">أنثى (female)</option>
+                    </select>
+                  </label>
+                  <label className="ops-field">
+                    <span>الجنسية<span className="required-mark">*</span></span>
+                    <input type="text" dir="ltr" maxLength="2" value={passenger.nationality} onChange={e => updatePassenger(index, 'nationality', e.target.value.toUpperCase())} required />
+                  </label>
+                  <label className="ops-field">
+                    <span>العلاقة<span className="required-mark">*</span></span>
+                    <select value={passenger.relationship} onChange={e => updatePassenger(index, 'relationship', e.target.value)} required>
+                      <option value="self">المسافر نفسه (self)</option>
+                      <option value="spouse">زوج/زوجة (spouse)</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+            ))}
+          </div>
+
           {/* Submit Buttons */}
           <div className="ops-form-actions wide" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button
               type="button"
               className="button secondary"
               onClick={onClose}
-              disabled={isSubmitting || Boolean(catalogLoadError)}
+              disabled={isSubmitting}
             >
               إلغاء
             </button>

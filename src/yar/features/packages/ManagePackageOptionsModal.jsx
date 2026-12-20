@@ -5,6 +5,8 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
+import { suppliersApi } from '../../services/api/suppliersApi';
+const clean = value => (value === false || value == null ? '' : String(value));
 import { ListRowsSkeleton } from '../../components/ui/Skeleton';
 
 export function ManagePackageOptionsModal({
@@ -29,6 +31,12 @@ export function ManagePackageOptionsModal({
   const [optSupplierCostUsd, setOptSupplierCostUsd] = useState('');
   const [optCapacity, setOptCapacity] = useState('');
   const [optNights, setOptNights] = useState('');
+  const [optPosition, setOptPosition] = useState('');
+  const [optHotelId, setOptHotelId] = useState('');
+  const [optSupplierId, setOptSupplierId] = useState('');
+  const [editingOptionId, setEditingOptionId] = useState(null);
+  const [hotels, setHotels] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadOptions = async () => {
@@ -52,6 +60,17 @@ export function ManagePackageOptionsModal({
     if (isModalOpen && packageItem?.id) {
       loadOptions();
       setIsAddingOption(false);
+      setEditingOptionId(null);
+      let cancelled = false;
+      Promise.allSettled([catalogAdminApi.getHotels(), suppliersApi.listAdminSuppliers()])
+        .then(([hotelsRes, suppliersRes]) => {
+          if (cancelled) return;
+          if (hotelsRes.status === 'fulfilled') setHotels(hotelsRes.value.items || []);
+          if (suppliersRes.status === 'fulfilled') {
+            setSuppliers((suppliersRes.value.items || []).filter(item => item.active !== false));
+          }
+        });
+      return () => { cancelled = true; };
     }
   }, [isModalOpen, packageItem?.id]);
 
@@ -73,15 +92,34 @@ export function ManagePackageOptionsModal({
         supplier_cost_usd: Number(optSupplierCostUsd) > 0 ? Number(optSupplierCostUsd) : undefined,
         capacity: Number(optCapacity) > 0 ? Number(optCapacity) : undefined,
         nights: Number(optNights) > 0 ? Number(optNights) : undefined,
-        active: true,
+        position: optPosition === '' ? undefined : Number(optPosition),
+        hotel_id: optHotelId ? Number(optHotelId) : undefined,
+        supplier_id: optSupplierId ? Number(optSupplierId) : undefined,
       };
+      if (payload.position !== undefined && (!Number.isInteger(payload.position) || payload.position < 0)) {
+        toast({ ar: 'ترتيب العرض يجب أن يكون رقمًا صحيحًا من صفر فأكثر.', en: 'Display position must be a whole number of 0 or more.' }, 'error');
+        setIsSubmitting(false);
+        return;
+      }
 
-      // API 082 | POST /api/v1/admin/service-options
-      const created = await catalogAdminApi.createServiceOption(payload);
-      toast({ ar: `تمت إضافة الفئة «${created.name}» للباقة بنجاح.`, en: `Category “${created.name}” added to the package successfully.` });
+      if (editingOptionId) {
+        // API 083 | PATCH /api/v1/admin/service-options/{record_id}
+        await catalogAdminApi.updateServiceOption(editingOptionId, payload);
+        toast({ ar: `تم تحديث الفئة «${payload.name}» بنجاح.`, en: `Category “${payload.name}” updated successfully.` });
+      } else {
+        // API 082 | POST /api/v1/admin/service-options
+        const created = await catalogAdminApi.createServiceOption({ ...payload, active: true });
+        toast({ ar: `تمت إضافة الفئة «${created.name}» للباقة بنجاح.`, en: `Category “${created.name}” added to the package successfully.` });
+      }
       setOptName('');
       setOptPriceUsd('');
       setOptSupplierCostUsd('');
+      setOptCapacity('');
+      setOptNights('');
+      setOptPosition('');
+      setOptHotelId('');
+      setOptSupplierId('');
+      setEditingOptionId(null);
       setIsAddingOption(false);
       await loadOptions();
       await onUpdated?.();
@@ -90,6 +128,19 @@ export function ManagePackageOptionsModal({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const openEditOption = (opt) => {
+    setOptName(opt.name || '');
+    setOptPriceUsd(clean(opt.price_usd));
+    setOptSupplierCostUsd(clean(opt.supplier_cost_usd));
+    setOptCapacity(clean(opt.capacity));
+    setOptNights(clean(opt.nights));
+    setOptPosition(clean(opt.position));
+    setOptHotelId(opt.hotel_id ? String(opt.hotel_id) : '');
+    setOptSupplierId(opt.supplier_id ? String(opt.supplier_id) : '');
+    setEditingOptionId(opt.id);
+    setIsAddingOption(true);
   };
 
   const handleToggleOptionActive = async (opt) => {
@@ -163,8 +214,8 @@ export function ManagePackageOptionsModal({
                 fontSize: 13,
               }}
             >
-              لا توجد فئات فرعية مخصصة لهذه الباقة بعد. يتم الاعتماد على السعر الافتراضي للباقة ($
-              {packageItem.price_usd || 0}).
+              لا توجد فئات فرعية مخصصة لهذه الباقة بعد؛ سعر الباقة المسجل هو $
+              {packageItem.price_usd || 0}.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -203,14 +254,24 @@ export function ManagePackageOptionsModal({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="button secondary"
-                    style={{ fontSize: 11, padding: '2px 8px', minHeight: 26 }}
-                    onClick={() => handleToggleOptionActive(opt)}
-                  >
-                    {opt.active !== false ? 'تعطيل' : 'تفعيل'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      style={{ fontSize: 11, padding: '2px 8px', minHeight: 26 }}
+                      onClick={() => openEditOption(opt)}
+                    >
+                      تعديل
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      style={{ fontSize: 11, padding: '2px 8px', minHeight: 26 }}
+                      onClick={() => handleToggleOptionActive(opt)}
+                    >
+                      {opt.active !== false ? 'تعطيل' : 'تفعيل'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -228,7 +289,7 @@ export function ManagePackageOptionsModal({
               border: '1px solid var(--border)',
             }}
           >
-            <h4 style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>إضافة خيار أو فئة جديدة</h4>
+            <h4 style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>{editingOptionId ? 'تعديل الفئة' : 'إضافة خيار أو فئة جديدة'}</h4>
             <div className="ops-form-grid">
               <label className="ops-field wide">
                 <span>اسم الفئة / الغرفة / البرنامج<span className="required-mark">*</span></span>
@@ -284,11 +345,43 @@ export function ManagePackageOptionsModal({
                 />
               </label>
 
+              <label className="ops-field">
+                <span>ترتيب العرض (position)</span>
+                <NumberInput
+                  allowDecimals={false}
+                  min={0}
+                  value={optPosition}
+                  onChange={(e) => setOptPosition(e.target.value)}
+                />
+              </label>
+
+              <label className="ops-field">
+                <span>الفندق المرتبط</span>
+                <select value={optHotelId} onChange={(e) => setOptHotelId(e.target.value)}>
+                  <option value="">بدون فندق مرتبط</option>
+                  {hotels.map(hotel => (
+                    <option key={hotel.id} value={hotel.id}>{hotel.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="ops-field">
+                <span>المورّد</span>
+                <select value={optSupplierId} onChange={(e) => setOptSupplierId(e.target.value)}>
+                  <option value="">بدون مورّد</option>
+                  {suppliers.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}{item.service_type ? ` · ${item.service_type}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <div className="ops-form-actions wide" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
                 <button
                   type="button"
                   className="button secondary"
-                  onClick={() => setIsAddingOption(false)}
+                  onClick={() => { setIsAddingOption(false); setEditingOptionId(null); }}
                   disabled={isSubmitting}
                 >
                   إلغاء
@@ -298,7 +391,7 @@ export function ManagePackageOptionsModal({
                   className="button primary"
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? 'جاري الحفظ...' : 'حفظ الفئة'}
+                  {isSubmitting ? 'جاري الحفظ...' : editingOptionId ? 'حفظ تعديلات الفئة' : 'حفظ الفئة'}
                 </button>
               </div>
             </div>

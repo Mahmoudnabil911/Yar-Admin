@@ -61,7 +61,10 @@ export default function StaffPage() {
     try {
       const res = await usersAdminApi.listUsers();
       const items = Array.isArray(res?.items) ? res.items : [];
-      setStaffList(items.filter((person) => ['admin', 'booking_employee'].includes(person.role)));
+      // Customers belong to the audience page; every other account —
+      // including legacy/unknown roles — stays visible for admin review
+      // instead of silently disappearing.
+      setStaffList(items.filter((person) => person.role !== 'customer'));
     } catch (err) {
       setStaffList([]);
       setLoadError(errorText(err, lang, 'تعذر جلب قائمة الموظفين من الخادم.'));

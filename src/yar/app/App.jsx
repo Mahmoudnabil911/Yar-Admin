@@ -22,6 +22,7 @@ const BookingsPage = lazy(() => import('../features/bookings/BookingsPage'));
 const HotelsPage = lazy(() => import('../features/hotels/HotelsPage'));
 const PackagesPage = lazy(() => import('../features/packages/PackagesPage'));
 const CarsPage = lazy(() => import('../features/services/CarsPage'));
+const TransfersPage = lazy(() => import('../features/services/TransfersPage'));
 const ToursPage = lazy(() => import('../features/tours/ToursPage'));
 const ProvidersPage = lazy(() => import('../features/providers/ProvidersPage'));
 const ProviderOpsPage = lazy(() => import('../features/providers/ProviderOpsPage'));
@@ -257,6 +258,7 @@ function Dashboard({ session }) {
       case 'hotels': return <HotelsPage {...catalogProps} />;
       case 'packages': return <PackagesPage {...catalogProps} />;
       case 'cars': return <CarsPage {...catalogProps} />;
+      case 'transfers': return <TransfersPage />;
       case 'tours': return <ToursPage {...catalogProps} />;
       case 'providers': return <ProvidersPage {...catalogProps} />;
       case 'provider-ops': return <ProviderOpsPage externalQuery={globalQuery} />;

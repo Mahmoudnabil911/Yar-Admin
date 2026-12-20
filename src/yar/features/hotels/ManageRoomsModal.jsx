@@ -14,15 +14,88 @@ function toDateInputValue(date) {
   return `${year}-${month}-${day}`;
 }
 
-function defaultRateDateFrom() {
-  return toDateInputValue(new Date());
-}
+const clean = value => (value === false || value === null || value === undefined ? '' : String(value));
 
-function defaultRateDateTo() {
-  const date = new Date();
-  date.setFullYear(date.getFullYear() + 1);
-  return toDateInputValue(date);
-}
+// Admin_rooms text/number/boolean fields documented in the collection
+// (API 073/074). amenities/beds_detail/gallery_details shapes are not
+// documented, so they stay "غير متاح حاليًا" instead of guessed keys.
+const ROOM_TEXT_FIELDS = [
+  ['name_en', 'الاسم بالإنجليزية', 'ltr'],
+  ['code', 'رمز الغرفة (SKU)', 'ltr'],
+  ['category', 'فئة الغرفة'],
+  ['view_type', 'نوع الإطلالة'],
+  ['beds', 'نوع الأسرّة'],
+  ['description', 'وصف الغرفة', null, true],
+  ['cancellation_policy', 'سياسة إلغاء الغرفة', null, true],
+];
+const ROOM_NUMBER_FIELDS = [
+  ['size', 'المساحة (م²)', true],
+  ['max_adults', 'أقصى عدد بالغين', false],
+  ['max_children', 'أقصى عدد أطفال', false],
+  ['standard_adults', 'عدد البالغين الأساسي', false],
+];
+const ROOM_BOOLEAN_FIELDS = [
+  ['extra_adult_allowed', 'يُسمح ببالغ إضافي'],
+  ['extra_child_allowed', 'يُسمح بطفل إضافي'],
+  ['extra_bed_available', 'سرير إضافي متاح'],
+  ['baby_cot_available', 'سرير أطفال متاح'],
+  ['private_bathroom', 'حمّام خاص'],
+  ['smoking_allowed', 'يُسمح بالتدخين'],
+];
+
+// Admin_room_rates fields (API 076/077). meal_details shape is not
+// documented and stays unavailable.
+const RATE_TEXT_FIELDS = [
+  ['name_en', 'اسم الخطة بالإنجليزية', 'ltr'],
+  ['rate_type', 'نوع الخطة'],
+  ['second_meal', 'الوجبة الثانية'],
+  ['cancellation_policy', 'سياسة إلغاء الخطة', null, true],
+];
+const RATE_NUMBER_FIELDS = [
+  ['min_stay_nights', 'الحد الأدنى للإقامة (ليالٍ)', false],
+  ['included_guests', 'ضيوف مشمولون في السعر', false],
+  ['extra_adult_charge_usd', 'رسوم بالغ إضافي ($)', true],
+  ['child_charge_usd', 'رسوم طفل ($)', true],
+  ['extra_bed_charge_usd', 'رسوم سرير إضافي ($)', true],
+  ['extra_adult_cost_usd', 'تكلفة بالغ إضافي ($)', true],
+  ['child_cost_usd', 'تكلفة طفل ($)', true],
+  ['extra_bed_cost_usd', 'تكلفة سرير إضافي ($)', true],
+];
+
+const MEAL_PLAN_LABELS = {
+  ro: 'إقامة فقط (RO)',
+  bb: 'شامل الإفطار (BB)',
+  hb: 'نصف إقامة (HB)',
+  fb: 'إقامة كاملة (FB)',
+  ai: 'شامل كلياً (AI)',
+};
+const REFUNDABILITY_LABELS = {
+  refundable: 'قابل للاسترداد',
+  non_refundable: 'غير قابل للاسترداد',
+  conditional: 'استرداد مشروط',
+  unknown: 'غير معروف',
+};
+const PRICE_BASIS_LABELS = {
+  per_room_night: 'للغرفة / ليلة',
+  per_person_night: 'للشخص / ليلة',
+  per_room_stay: 'للغرفة / إقامة كاملة',
+};
+
+const emptyRoomForm = () => ({
+  name: '', occupancy: '', units_total: '', text: {}, numbers: {}, booleans: {},
+});
+const emptyRateForm = () => ({
+  name: '',
+  meal_plan: 'bb',
+  price_usd: '',
+  supplier_cost_usd: '',
+  date_from: toDateInputValue(new Date()),
+  date_to: toDateInputValue(new Date(new Date().setFullYear(new Date().getFullYear() + 1))),
+  refundability: '',
+  price_basis: '',
+  text: {},
+  numbers: {},
+});
 
 export function ManageRoomsModal({
   isOpen,
@@ -40,23 +113,14 @@ export function ManageRoomsModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Add Room form state
-  const [isAddingRoom, setIsAddingRoom] = useState(false);
-  const [roomName, setRoomName] = useState('');
-  const [roomView, setRoomView] = useState('');
-  const [roomBeds, setRoomBeds] = useState('');
-  const [roomOccupancy, setRoomOccupancy] = useState('');
-  const [roomUnits, setRoomUnits] = useState('');
+  const [roomForm, setRoomForm] = useState(emptyRoomForm);
+  const [editingRoomId, setEditingRoomId] = useState(null);
+  const [isRoomFormOpen, setIsRoomFormOpen] = useState(false);
   const [isSubmittingRoom, setIsSubmittingRoom] = useState(false);
 
-  // Add Rate form state
-  const [addingRateForRoomId, setAddingRateForRoomId] = useState(null);
-  const [rateName, setRateName] = useState('');
-  const [rateMealPlan, setRateMealPlan] = useState('bb');
-  const [ratePriceUsd, setRatePriceUsd] = useState('');
-  const [rateSupplierCostUsd, setRateSupplierCostUsd] = useState('');
-  const [rateDateFrom, setRateDateFrom] = useState(defaultRateDateFrom);
-  const [rateDateTo, setRateDateTo] = useState(defaultRateDateTo);
+  const [rateForm, setRateForm] = useState(emptyRateForm);
+  const [rateRoomId, setRateRoomId] = useState(null);
+  const [editingRateId, setEditingRateId] = useState(null);
   const [isSubmittingRate, setIsSubmittingRate] = useState(false);
 
   const loadData = async () => {
@@ -81,109 +145,203 @@ export function ManageRoomsModal({
   useEffect(() => {
     if (isModalOpen && hotel?.id) {
       loadData();
-      setIsAddingRoom(false);
-      setAddingRateForRoomId(null);
+      setIsRoomFormOpen(false);
+      setEditingRoomId(null);
+      setRateRoomId(null);
+      setEditingRateId(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModalOpen, hotel?.id]);
 
   if (!isModalOpen || !hotel) return null;
 
-  const handleCreateRoom = async e => {
+  const openAddRoom = () => {
+    setRoomForm(emptyRoomForm());
+    setEditingRoomId(null);
+    setIsRoomFormOpen(true);
+  };
+
+  const openEditRoom = room => {
+    const text = {};
+    for (const [key] of ROOM_TEXT_FIELDS) text[key] = clean(room[key]);
+    const numbers = {};
+    for (const [key] of ROOM_NUMBER_FIELDS) numbers[key] = clean(room[key]);
+    const booleans = {};
+    for (const [key] of ROOM_BOOLEAN_FIELDS) booleans[key] = room[key] === true;
+    setRoomForm({
+      name: room.name || '',
+      occupancy: clean(room.occupancy),
+      units_total: clean(room.units_total),
+      text, numbers, booleans,
+    });
+    setEditingRoomId(room.id);
+    setIsRoomFormOpen(true);
+  };
+
+  const handleSaveRoom = async e => {
     e.preventDefault();
-    if (!roomName.trim()) {
+    if (!roomForm.name.trim()) {
       setErrorMsg('يرجى كتابة اسم الغرفة.');
       return;
     }
     // Occupancy and unit count must be entered explicitly; no invented
     // defaults (2 guests / 10 units) are written to the server.
-    const occupancy = roomOccupancy === '' ? NaN : Number(roomOccupancy);
+    const occupancy = roomForm.occupancy === '' ? NaN : Number(roomForm.occupancy);
     if (!Number.isInteger(occupancy) || occupancy < 1) {
-      setErrorMsg('أدخل سعة الغرفة (عدد البالغين، رقم صحيح من 1 فأكثر) قبل الحفظ.');
+      setErrorMsg('أدخل السعة الإجمالية للغرفة (occupancy، رقم صحيح من 1 فأكثر) قبل الحفظ.');
       return;
     }
-    const unitsTotal = roomUnits === '' ? NaN : Number(roomUnits);
+    const unitsTotal = roomForm.units_total === '' ? NaN : Number(roomForm.units_total);
     if (!Number.isInteger(unitsTotal) || unitsTotal < 1) {
       setErrorMsg('أدخل إجمالي عدد وحدات الغرفة (رقم صحيح من 1 فأكثر) قبل الحفظ.');
       return;
     }
+    const payload = {
+      name: roomForm.name.trim(),
+      occupancy,
+      units_total: unitsTotal,
+    };
+    const editingRoom = rooms.find(r => Number(r.id) === Number(editingRoomId));
+    for (const [key] of ROOM_TEXT_FIELDS) {
+      const value = String(roomForm.text[key] ?? '').trim();
+      if (value) payload[key] = value;
+      else if (editingRoom && clean(editingRoom[key])) payload[key] = '';
+    }
+    for (const [key, label, allowDecimals] of ROOM_NUMBER_FIELDS) {
+      const raw = String(roomForm.numbers[key] ?? '').trim();
+      if (!raw) continue;
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0 || (!allowDecimals && !Number.isInteger(value))) {
+        setErrorMsg(`قيمة غير صحيحة في حقل «${label}».`);
+        return;
+      }
+      payload[key] = value;
+    }
+    for (const [key] of ROOM_BOOLEAN_FIELDS) {
+      payload[key] = Boolean(roomForm.booleans[key]);
+    }
     setIsSubmittingRoom(true);
     setErrorMsg('');
-
     try {
-      const newRoom = await catalogAdminApi.createRoom({
-        hotel_id: hotel.id,
-        name: roomName.trim(),
-        ...(roomView.trim() ? { view_type: roomView.trim() } : {}),
-        ...(roomBeds.trim() ? { beds: roomBeds.trim() } : {}),
-        occupancy,
-        units_total: unitsTotal,
-        active: true,
-      });
-
-      toast({ ar: `تمت إضافة الغرفة «${newRoom.name}» بنجاح.`, en: `Room “${newRoom.name}” added successfully.` });
-      setRoomName('');
-      setRoomView('');
-      setRoomBeds('');
-      setRoomOccupancy('');
-      setRoomUnits('');
-      setIsAddingRoom(false);
+      if (editingRoomId) {
+        await catalogAdminApi.updateRoom(editingRoomId, payload);
+        toast({ ar: `تم تحديث الغرفة «${payload.name}» بنجاح.`, en: `Room “${payload.name}” updated successfully.` });
+      } else {
+        const newRoom = await catalogAdminApi.createRoom({
+          hotel_id: hotel.id,
+          ...payload,
+          active: true,
+        });
+        toast({ ar: `تمت إضافة الغرفة «${newRoom.name}» بنجاح.`, en: `Room “${newRoom.name}” added successfully.` });
+      }
+      setIsRoomFormOpen(false);
+      setEditingRoomId(null);
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(errorText(err, lang, 'فشل إضافة الغرفة على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'فشل حفظ الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRoom(false);
     }
   };
 
-  const handleCreateRate = async (e, roomId) => {
+  const openAddRate = room => {
+    setRateForm({ ...emptyRateForm(), name: `خطة سعر ${room.name}` });
+    setEditingRateId(null);
+    setRateRoomId(rateRoomId === room.id && !editingRateId ? null : room.id);
+  };
+
+  const openEditRate = rate => {
+    const text = {};
+    for (const [key] of RATE_TEXT_FIELDS) text[key] = clean(rate[key]);
+    const numbers = {};
+    for (const [key] of RATE_NUMBER_FIELDS) numbers[key] = clean(rate[key]);
+    setRateForm({
+      name: rate.name || '',
+      meal_plan: String(rate.meal_plan || 'bb').toLowerCase(),
+      price_usd: clean(rate.price_usd),
+      supplier_cost_usd: clean(rate.supplier_cost_usd),
+      date_from: clean(rate.date_from),
+      date_to: clean(rate.date_to),
+      refundability: clean(rate.refundability),
+      price_basis: clean(rate.price_basis),
+      text, numbers,
+    });
+    setEditingRateId(rate.id);
+    setRateRoomId(rate.room_id);
+  };
+
+  const handleSaveRate = async (e, roomId) => {
     e.preventDefault();
-    if (!rateName.trim()) {
+    if (!rateForm.name.trim()) {
       setErrorMsg('يرجى كتابة اسم خطة السعر.');
       return;
     }
-    if (ratePriceUsd === '' || !(Number(ratePriceUsd) > 0)) {
+    if (rateForm.price_usd === '' || !(Number(rateForm.price_usd) > 0)) {
       setErrorMsg('أدخل سعر بيع الغرفة بالدولار (أكبر من صفر) قبل الحفظ.');
       return;
     }
     // Supplier cost is an explicit required field, never a silent zero.
-    if (rateSupplierCostUsd === '' || !(Number(rateSupplierCostUsd) > 0)) {
+    if (rateForm.supplier_cost_usd === '' || !(Number(rateForm.supplier_cost_usd) > 0)) {
       setErrorMsg('أدخل تكلفة المورّد لخطة السعر بالدولار (أكبر من صفر) قبل الحفظ.');
       return;
     }
-    if (!rateDateFrom || !rateDateTo) {
+    if (!rateForm.date_from || !rateForm.date_to) {
       setErrorMsg('حدد تاريخ بداية ونهاية صلاحية خطة السعر.');
       return;
     }
-    if (rateDateTo < rateDateFrom) {
+    if (rateForm.date_to < rateForm.date_from) {
       setErrorMsg('تاريخ نهاية صلاحية خطة السعر لا يمكن أن يكون قبل تاريخ البداية.');
       return;
     }
+    const payload = {
+      name: rateForm.name.trim(),
+      date_from: rateForm.date_from,
+      date_to: rateForm.date_to,
+      // Schema enum is lowercase (ro/bb/hb/fb/ai); labels stay as shown.
+      meal_plan: String(rateForm.meal_plan).toLowerCase(),
+      price_usd: Number(rateForm.price_usd),
+      supplier_cost_usd: Number(rateForm.supplier_cost_usd),
+    };
+    if (rateForm.refundability) payload.refundability = rateForm.refundability;
+    if (rateForm.price_basis) payload.price_basis = rateForm.price_basis;
+    const editingRate = rates.find(r => Number(r.id) === Number(editingRateId));
+    for (const [key] of RATE_TEXT_FIELDS) {
+      const value = String(rateForm.text[key] ?? '').trim();
+      if (value) payload[key] = value;
+      else if (editingRate && clean(editingRate[key])) payload[key] = '';
+    }
+    for (const [key, label, allowDecimals] of RATE_NUMBER_FIELDS) {
+      const raw = String(rateForm.numbers[key] ?? '').trim();
+      if (!raw) continue;
+      const value = Number(raw);
+      const min = key === 'min_stay_nights' || key === 'included_guests' ? 1 : 0;
+      if (!Number.isFinite(value) || value < min || (!allowDecimals && !Number.isInteger(value))) {
+        setErrorMsg(`قيمة غير صحيحة في حقل «${label}».`);
+        return;
+      }
+      payload[key] = value;
+    }
     setIsSubmittingRate(true);
     setErrorMsg('');
-
     try {
-      const newRate = await catalogAdminApi.createRoomRate({
-        room_id: roomId,
-        name: rateName.trim(),
-        date_from: rateDateFrom,
-        date_to: rateDateTo,
-        // Schema enum is lowercase (ro/bb/hb/fb/ai); labels stay as shown.
-        meal_plan: String(rateMealPlan).toLowerCase(),
-        price_usd: Number(ratePriceUsd),
-        supplier_cost_usd: Number(rateSupplierCostUsd),
-        active: true,
-      });
-
-      toast({ ar: `تمت إضافة سعر «${newRate.name}» بنجاح.`, en: `Rate “${newRate.name}” added successfully.` });
-      setRateName('');
-      setRatePriceUsd('');
-      setRateSupplierCostUsd('');
-      setAddingRateForRoomId(null);
+      if (editingRateId) {
+        await catalogAdminApi.updateRoomRate(editingRateId, payload);
+        toast({ ar: `تم تحديث خطة السعر «${payload.name}» بنجاح.`, en: `Rate plan “${payload.name}” updated successfully.` });
+      } else {
+        const newRate = await catalogAdminApi.createRoomRate({
+          room_id: roomId,
+          ...payload,
+          active: true,
+        });
+        toast({ ar: `تمت إضافة سعر «${newRate.name}» بنجاح.`, en: `Rate “${newRate.name}” added successfully.` });
+      }
+      setRateRoomId(null);
+      setEditingRateId(null);
       await loadData();
       onUpdated?.();
     } catch (err) {
-      setErrorMsg(errorText(err, lang, 'فشل إضافة سعر الغرفة على الخادم.'));
+      setErrorMsg(errorText(err, lang, 'فشل حفظ سعر الغرفة على الخادم.'));
     } finally {
       setIsSubmittingRate(false);
     }
@@ -228,13 +386,239 @@ export function ManageRoomsModal({
     }
   };
 
-  const mealPlanLabels = {
-    ro: 'إقامة فقط (بدون وجبات)',
-    bb: 'شامل الإفطار (BB)',
-    hb: 'نصف إقامة (إفطار وعشاء)',
-    fb: 'إقامة كاملة (3 وجبات)',
-    ai: 'شامل كلياً (All Inclusive)',
-  };
+  const renderRoomForm = () => (
+    <div style={{ background: 'var(--panel-alt, rgba(0,0,0,0.03))', border: '1px solid var(--border)', borderRadius: 10, padding: 16, marginBottom: 20 }}>
+      <h4 style={{ margin: '0 0 12px', fontSize: 14 }}>
+        {editingRoomId ? 'تعديل الغرفة' : `إضافة غرفة جديدة إلى ${hotel.name}`}
+      </h4>
+      <form onSubmit={handleSaveRoom} className="ops-form-grid">
+        <label className="ops-field wide">
+          <span>اسم الغرفة بالعربية<span className="required-mark">*</span></span>
+          <input
+            type="text"
+            value={roomForm.name}
+            onChange={e => setRoomForm(prev => ({ ...prev, name: e.target.value }))}
+            placeholder="مثال: غرفة ديلوكس مزدوجة مع إطلالة"
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>السعة الإجمالية (occupancy)<span className="required-mark">*</span></span>
+          <NumberInput
+            allowDecimals={false}
+            min={1}
+            max={50}
+            value={roomForm.occupancy}
+            onChange={e => setRoomForm(prev => ({ ...prev, occupancy: e.target.value }))}
+            placeholder="مثال: 2"
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>إجمالي وحدات الغرفة<span className="required-mark">*</span></span>
+          <NumberInput
+            allowDecimals={false}
+            min={1}
+            max={500}
+            value={roomForm.units_total}
+            onChange={e => setRoomForm(prev => ({ ...prev, units_total: e.target.value }))}
+            placeholder="مثال: 10"
+            required
+          />
+        </label>
+        {ROOM_TEXT_FIELDS.map(([key, label, dir, wide]) => (
+          <label key={key} className={`ops-field${wide ? ' wide' : ''}`}>
+            <span>{label}</span>
+            {wide ? (
+              <textarea
+                rows={2}
+                value={roomForm.text[key] || ''}
+                onChange={e => setRoomForm(prev => ({ ...prev, text: { ...prev.text, [key]: e.target.value } }))}
+              />
+            ) : (
+              <input
+                type="text"
+                dir={dir || undefined}
+                value={roomForm.text[key] || ''}
+                onChange={e => setRoomForm(prev => ({ ...prev, text: { ...prev.text, [key]: e.target.value } }))}
+              />
+            )}
+          </label>
+        ))}
+        {ROOM_NUMBER_FIELDS.map(([key, label, allowDecimals]) => (
+          <label key={key} className="ops-field">
+            <span>{label}</span>
+            <NumberInput
+              allowDecimals={allowDecimals}
+              min={0}
+              value={roomForm.numbers[key] || ''}
+              onChange={e => setRoomForm(prev => ({ ...prev, numbers: { ...prev.numbers, [key]: e.target.value } }))}
+            />
+          </label>
+        ))}
+        <div className="ops-field wide" style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+          {ROOM_BOOLEAN_FIELDS.map(([key, label]) => (
+            <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={Boolean(roomForm.booleans[key])}
+                onChange={e => setRoomForm(prev => ({ ...prev, booleans: { ...prev.booleans, [key]: e.target.checked } }))}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        <p className="ops-note wide" style={{ fontSize: 12, color: 'var(--muted)' }}>
+          مرافق الغرفة التفصيلية (amenities) وتفاصيل الأسرّة غير متاح حاليًا لأن شكلها في التوثيق غير محدد.
+        </p>
+        <div className="ops-form-actions wide" style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button type="button" className="button secondary" onClick={() => { setIsRoomFormOpen(false); setEditingRoomId(null); }}>
+            إلغاء
+          </button>
+          <button type="submit" className="button primary" disabled={isSubmittingRoom}>
+            {isSubmittingRoom ? 'جاري الحفظ...' : editingRoomId ? 'حفظ تعديلات الغرفة' : 'حفظ الغرفة على السيرفر'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  const renderRateForm = room => (
+    <div style={{ background: 'var(--panel-alt, rgba(0,0,0,0.04))', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <h5 style={{ margin: '0 0 10px', fontSize: 13 }}>
+        {editingRateId ? 'تعديل خطة السعر' : 'إضافة خطة سعر للغرفة'}
+      </h5>
+      <form onSubmit={e => handleSaveRate(e, room.id)} className="ops-form-grid">
+        <label className="ops-field wide">
+          <span>اسم خطة السعر<span className="required-mark">*</span></span>
+          <input
+            type="text"
+            value={rateForm.name}
+            onChange={e => setRateForm(prev => ({ ...prev, name: e.target.value }))}
+            placeholder="مثال: سعر شامل الإفطار لشخصين"
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>نظام الوجبات (meal_plan)</span>
+          <select
+            value={rateForm.meal_plan}
+            onChange={e => setRateForm(prev => ({ ...prev, meal_plan: e.target.value }))}
+          >
+            {Object.entries(MEAL_PLAN_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="ops-field">
+          <span>قابلية الاسترداد</span>
+          <select
+            value={rateForm.refundability}
+            onChange={e => setRateForm(prev => ({ ...prev, refundability: e.target.value }))}
+          >
+            <option value="">غير محددة</option>
+            {Object.entries(REFUNDABILITY_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="ops-field">
+          <span>أساس السعر (price_basis)</span>
+          <select
+            value={rateForm.price_basis}
+            onChange={e => setRateForm(prev => ({ ...prev, price_basis: e.target.value }))}
+          >
+            <option value="">غير محدد</option>
+            {Object.entries(PRICE_BASIS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="ops-field">
+          <span>سعر البيع للعميل ($ دولار)<span className="required-mark">*</span></span>
+          <NumberInput
+            min={0.01}
+            value={rateForm.price_usd}
+            onChange={e => setRateForm(prev => ({ ...prev, price_usd: e.target.value }))}
+            placeholder="مثال: 100"
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>تكلفة المورّد ($ دولار)<span className="required-mark">*</span></span>
+          <NumberInput
+            min={0.01}
+            value={rateForm.supplier_cost_usd}
+            onChange={e => setRateForm(prev => ({ ...prev, supplier_cost_usd: e.target.value }))}
+            placeholder="مثال: 70"
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>صلاحية السعر من<span className="required-mark">*</span></span>
+          <input
+            type="date"
+            value={rateForm.date_from}
+            max={rateForm.date_to || undefined}
+            onChange={e => setRateForm(prev => ({ ...prev, date_from: e.target.value }))}
+            required
+          />
+        </label>
+        <label className="ops-field">
+          <span>صلاحية السعر إلى<span className="required-mark">*</span></span>
+          <input
+            type="date"
+            value={rateForm.date_to}
+            min={rateForm.date_from || undefined}
+            onChange={e => setRateForm(prev => ({ ...prev, date_to: e.target.value }))}
+            required
+          />
+        </label>
+        {RATE_TEXT_FIELDS.map(([key, label, dir, wide]) => (
+          <label key={key} className={`ops-field${wide ? ' wide' : ''}`}>
+            <span>{label}</span>
+            {wide ? (
+              <textarea
+                rows={2}
+                value={rateForm.text[key] || ''}
+                onChange={e => setRateForm(prev => ({ ...prev, text: { ...prev.text, [key]: e.target.value } }))}
+              />
+            ) : (
+              <input
+                type="text"
+                dir={dir || undefined}
+                value={rateForm.text[key] || ''}
+                onChange={e => setRateForm(prev => ({ ...prev, text: { ...prev.text, [key]: e.target.value } }))}
+              />
+            )}
+          </label>
+        ))}
+        {RATE_NUMBER_FIELDS.map(([key, label, allowDecimals]) => (
+          <label key={key} className="ops-field">
+            <span>{label}</span>
+            <NumberInput
+              allowDecimals={allowDecimals}
+              min={0}
+              value={rateForm.numbers[key] || ''}
+              onChange={e => setRateForm(prev => ({ ...prev, numbers: { ...prev.numbers, [key]: e.target.value } }))}
+            />
+          </label>
+        ))}
+        <div className="ops-form-actions wide" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => { setRateRoomId(null); setEditingRateId(null); }}
+          >
+            إلغاء
+          </button>
+          <button type="submit" className="button primary" disabled={isSubmittingRate}>
+            {isSubmittingRate ? 'جاري الحفظ...' : editingRateId ? 'حفظ تعديلات السعر' : 'حفظ السعر'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 
   return (
     <Drawer
@@ -248,12 +632,12 @@ export function ManageRoomsModal({
           <p className="ops-note" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
             الغرف والأسعار المسجلة في خادم Odoo الخاصة بفندق <strong>{hotel.name}</strong>.
           </p>
-          {!isAddingRoom && (
+          {!isRoomFormOpen && (
             <button
               type="button"
               className="button primary"
               style={{ fontSize: 12, padding: '6px 12px' }}
-              onClick={() => setIsAddingRoom(true)}
+              onClick={openAddRoom}
             >
               + إضافة غرفة جديدة
             </button>
@@ -266,89 +650,8 @@ export function ManageRoomsModal({
           </div>
         )}
 
-        {/* Add Room Box */}
-        {isAddingRoom && (
-          <div style={{ background: 'var(--panel-alt, rgba(0,0,0,0.03))', border: '1px solid var(--border)', borderRadius: 10, padding: 16, marginBottom: 20 }}>
-            <h4 style={{ margin: '0 0 12px', fontSize: 14 }}>إضافة غرفة جديدة إلى {hotel.name}</h4>
-            <form onSubmit={handleCreateRoom} className="ops-form-grid">
-              <label className="ops-field wide">
-                <span>اسم الغرفة<span className="required-mark">*</span></span>
-                <input
-                  type="text"
-                  value={roomName}
-                  onChange={e => setRoomName(e.target.value)}
-                  placeholder="مثال: غرفة ديلوكس مزدوجة مع إطلالة"
-                  required
-                />
-              </label>
+        {isRoomFormOpen && renderRoomForm()}
 
-              <label className="ops-field">
-                <span>نوع الإطلالة</span>
-                <input
-                  type="text"
-                  value={roomView}
-                  onChange={e => setRoomView(e.target.value)}
-                  placeholder="إطلالة بحر، إطلالة مدينة..."
-                />
-              </label>
-
-              <label className="ops-field">
-                <span>نوع الأسرّة</span>
-                <input
-                  type="text"
-                  value={roomBeds}
-                  onChange={e => setRoomBeds(e.target.value)}
-                  placeholder="سرير كينج، سريران منفصلان..."
-                />
-              </label>
-
-              <label className="ops-field">
-                <span>السعة (بالغين)<span className="required-mark">*</span></span>
-                <NumberInput
-                  allowDecimals={false}
-                  min={1}
-                  max={10}
-                  value={roomOccupancy}
-                  onChange={e => setRoomOccupancy(e.target.value)}
-                  placeholder="مثال: 2"
-                  required
-                />
-              </label>
-
-              <label className="ops-field">
-                <span>إجمالي الغرف المتاحة<span className="required-mark">*</span></span>
-                <NumberInput
-                  allowDecimals={false}
-                  min={1}
-                  max={500}
-                  value={roomUnits}
-                  onChange={e => setRoomUnits(e.target.value)}
-                  placeholder="مثال: 10"
-                  required
-                />
-              </label>
-
-              <div className="ops-form-actions wide" style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => setIsAddingRoom(false)}
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="button primary"
-                  disabled={isSubmittingRoom}
-                >
-                  {isSubmittingRoom ? 'جاري الإضافة...' : 'حفظ الغرفة على السيرفر'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Loading state */}
         {isLoading ? (
           <DetailSkeleton sections={2} label="جاري تحميل الغرف والأسعار..." />
         ) : rooms.length === 0 ? (
@@ -356,11 +659,11 @@ export function ManageRoomsModal({
             <p style={{ margin: '0 0 12px', color: 'var(--muted)', fontSize: 13 }}>
               لا توجد غرف مسجلة لهذا الفندق في قاعدة البيانات حتى الآن.
             </p>
-            {!isAddingRoom && (
+            {!isRoomFormOpen && (
               <button
                 type="button"
                 className="button primary"
-                onClick={() => setIsAddingRoom(true)}
+                onClick={openAddRoom}
               >
                 + أضف أول غرفة الآن
               </button>
@@ -370,7 +673,7 @@ export function ManageRoomsModal({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {rooms.map(room => {
               const roomRates = rates.filter(r => Number(r.room_id) === Number(room.id));
-              const isAddingRate = addingRateForRoomId === room.id;
+              const isRateFormOpen = Number(rateRoomId) === Number(room.id);
 
               return (
                 <div
@@ -399,12 +702,22 @@ export function ManageRoomsModal({
                       <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
                         {room.view_type && <span>{room.view_type} · </span>}
                         {room.beds && <span>{room.beds} · </span>}
-                        <span>سعة: {room.occupancy != null ? `${room.occupancy} أفراد` : 'غير محددة'} · </span>
-                        <span>إجمالي الوحدات: {room.units_total != null ? room.units_total : 'غير محدد'}</span>
+                        <span>سعة إجمالية: {room.occupancy != null && room.occupancy !== false ? room.occupancy : 'غير محددة'} · </span>
+                        {room.max_adults != null && room.max_adults !== false && <span>بالغون حتى {room.max_adults} · </span>}
+                        {room.max_children != null && room.max_children !== false && <span>أطفال حتى {room.max_children} · </span>}
+                        <span>إجمالي الوحدات: {room.units_total != null && room.units_total !== false ? room.units_total : 'غير محدد'}</span>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        style={{ fontSize: 11, padding: '4px 8px' }}
+                        onClick={() => openEditRoom(room)}
+                      >
+                        تعديل الغرفة
+                      </button>
                       <button
                         type="button"
                         className="button secondary"
@@ -417,12 +730,9 @@ export function ManageRoomsModal({
                         type="button"
                         className="button primary"
                         style={{ fontSize: 11, padding: '4px 8px' }}
-                        onClick={() => {
-                          setAddingRateForRoomId(isAddingRate ? null : room.id);
-                          setRateName(`خطة سعر ${room.name}`);
-                        }}
+                        onClick={() => openAddRate(room)}
                       >
-                        {isAddingRate ? 'إلغاء' : '+ إضافة سعر'}
+                        {isRateFormOpen && !editingRateId ? 'إلغاء' : '+ إضافة سعر'}
                       </button>
                       <label className="button secondary" style={{ fontSize: 11, padding: '4px 8px', cursor: 'pointer' }}>
                         رفع صورة
@@ -436,101 +746,8 @@ export function ManageRoomsModal({
                     </div>
                   </div>
 
-                  {/* Add Rate Form for this room */}
-                  {isAddingRate && (
-                    <div style={{ background: 'var(--panel-alt, rgba(0,0,0,0.04))', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-                      <h5 style={{ margin: '0 0 10px', fontSize: 13 }}>إضافة خطة سعر للغرفة</h5>
-                      <form onSubmit={e => handleCreateRate(e, room.id)} className="ops-form-grid">
-                        <label className="ops-field wide">
-                          <span>اسم خطة السعر<span className="required-mark">*</span></span>
-                          <input
-                            type="text"
-                            value={rateName}
-                            onChange={e => setRateName(e.target.value)}
-                            placeholder="مثال: سعر شامل الإفطار لشخصين"
-                            required
-                          />
-                        </label>
+                  {isRateFormOpen && renderRateForm(room)}
 
-                        <label className="ops-field">
-                          <span>نظام الوجبات</span>
-                          <select
-                            value={rateMealPlan}
-                            onChange={e => setRateMealPlan(e.target.value)}
-                          >
-                            <option value="bb">شامل الإفطار (BB)</option>
-                            <option value="ro">إقامة فقط (RO)</option>
-                            <option value="hb">نصف إقامة (HB)</option>
-                            <option value="fb">إقامة كاملة (FB)</option>
-                            <option value="ai">شامل كلياً (AI)</option>
-                          </select>
-                        </label>
-
-                        <label className="ops-field">
-                          <span>سعر البيع للعميل ($ دولار)<span className="required-mark">*</span></span>
-                          <NumberInput
-                            min={1}
-                            value={ratePriceUsd}
-                            onChange={e => setRatePriceUsd(e.target.value)}
-                            placeholder="مثال: 100"
-                            required
-                          />
-                        </label>
-
-                        <label className="ops-field">
-                          <span>صلاحية السعر من<span className="required-mark">*</span></span>
-                          <input
-                            type="date"
-                            value={rateDateFrom}
-                            max={rateDateTo || undefined}
-                            onChange={e => setRateDateFrom(e.target.value)}
-                            required
-                          />
-                        </label>
-
-                        <label className="ops-field">
-                          <span>صلاحية السعر إلى<span className="required-mark">*</span></span>
-                          <input
-                            type="date"
-                            value={rateDateTo}
-                            min={rateDateFrom || undefined}
-                            onChange={e => setRateDateTo(e.target.value)}
-                            required
-                          />
-                        </label>
-
-                        <label className="ops-field">
-                          <span>تكلفة المورّد ($ دولار)<span className="required-mark">*</span></span>
-                          <NumberInput
-                            min={0.01}
-                            value={rateSupplierCostUsd}
-                            onChange={e => setRateSupplierCostUsd(e.target.value)}
-                            placeholder="مثال: 70"
-                            required
-                          />
-                        </label>
-
-                        <div className="ops-form-actions wide" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            onClick={() => setAddingRateForRoomId(null)}
-                          >
-                            إلغاء
-                          </button>
-                          <button
-                            type="submit"
-                            className="button primary"
-                            disabled={isSubmittingRate}
-                          >
-                            {isSubmittingRate ? 'جاري الحفظ...' : 'حفظ السعر'}
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  )}
-
-                  {/* Room Rates List */}
                   <div>
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
                       خطط الأسعار والتوافر ({roomRates.length}):
@@ -553,13 +770,27 @@ export function ManageRoomsModal({
                               borderRadius: 6,
                               fontSize: 12,
                               border: '1px solid var(--border)',
+                              opacity: rate.active === false ? 0.65 : 1,
                             }}
                           >
                             <div>
                               <strong>{rate.name}</strong> ·{' '}
                               <span style={{ color: 'var(--muted)' }}>
-                                {mealPlanLabels[String(rate.meal_plan || '').toLowerCase()] || rate.meal_plan || 'إقامة فقط'}
+                                {MEAL_PLAN_LABELS[String(rate.meal_plan || '').toLowerCase()] || rate.meal_plan || '—'}
                               </span>
+                              {rate.refundability && (
+                                <span style={{ color: 'var(--muted)' }}>
+                                  {' '}· {REFUNDABILITY_LABELS[rate.refundability] || rate.refundability}
+                                </span>
+                              )}
+                              {rate.price_basis && (
+                                <span style={{ color: 'var(--muted)' }}>
+                                  {' '}· {PRICE_BASIS_LABELS[rate.price_basis] || rate.price_basis}
+                                </span>
+                              )}
+                              {rate.min_stay_nights != null && rate.min_stay_nights !== false && (
+                                <span style={{ color: 'var(--muted)' }}> · حد أدنى {rate.min_stay_nights} ليالٍ</span>
+                              )}
                               {rate.date_from && rate.date_to && (
                                 <div style={{ color: 'var(--muted)', marginTop: 2 }}>
                                   الصلاحية: {rate.date_from} إلى {rate.date_to}
@@ -576,6 +807,20 @@ export function ManageRoomsModal({
                                   (التكلفة: {rate.supplier_cost_usd} $)
                                 </span>
                               )}
+                              <button
+                                type="button"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--muted)',
+                                  cursor: 'pointer',
+                                  fontSize: 11,
+                                  textDecoration: 'underline',
+                                }}
+                                onClick={() => openEditRate(rate)}
+                              >
+                                تعديل
+                              </button>
                               <button
                                 type="button"
                                 style={{
@@ -613,4 +858,3 @@ export function ManageRoomsModal({
 }
 
 export default ManageRoomsModal;
-

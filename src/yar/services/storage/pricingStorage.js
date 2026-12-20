@@ -23,6 +23,11 @@ export function normalize(source) {
     startDate: String(rule.startDate ?? '').trim(),
     endDate: String(rule.endDate ?? '').trim(),
     enabled: rule.enabled === true,
+    // Priority and the preserved second value (percent+fixed) must
+    // survive normalization or saving would silently reset them.
+    priority: rule.priority === '' || rule.priority == null ? NaN : Number(rule.priority),
+    percentValue: Number(rule.percentValue) || 0,
+    fixedValue: Number(rule.fixedValue) || 0,
     ...E.normalizeFlightScope(rule)
   };
 }
