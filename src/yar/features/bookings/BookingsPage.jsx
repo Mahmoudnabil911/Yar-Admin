@@ -1,633 +1,548 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { usePrefs } from '../../i18n/prefs';
 import { errorText } from '../../i18n/errorText';
+import { Icon } from '../../components/ui/Icon';
+import { operationsModel as M } from '../../services/models';
 import { useToast } from '../../components/ui/Toast';
-import { Drawer } from '../../components/ui/Drawer';
-import { NumberInput } from '../../components/ui/NumberInput';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { bookingsApi } from '../../services/api/bookingsApi';
-import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 
-function toLocalDateTimeInput(date) {
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function toLocalDateInput(date) {
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-export function CreateBookingModal({ isOpen, open, onClose, onCreated, onSuccess }) {
-  const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
+export function BookingsPage({
+  onOpenBooking,
+  onOpenCreate,
+  onCreateBooking,
+  searchQuery = '',
+  externalQuery,
+  onSearchChange,
+  initialBookings = null
+}) {
   const toast = useToast();
   const { lang } = usePrefs();
+  const handleCreate = onOpenCreate || onCreateBooking;
+  const effectiveSearchQuery = searchQuery || externalQuery || '';
 
-  const [serviceType, setServiceType] = useState('package');
-  const [customerId, setCustomerId] = useState('');
+  const [backendItems, setBackendItems] = useState(() => (Array.isArray(initialBookings) && initialBookings.length > 0 ? initialBookings : null));
+  const [loadError, setLoadError] = useState('');
+  const providers = useMemo(() => [...new Map((backendItems || []).filter(r => r.supplier_id != null).map(r => [String(r.supplier_id), { id: r.supplier_id, name: r.provider || `#${r.supplier_id}` }])).values()], [backendItems]);
+  const staffList = useMemo(() => [...new Map((backendItems || []).filter(r => r.assignedId != null && r.assignedId !== '').map(r => [String(r.assignedId), { id: r.assignedId, name: r.assigned || `#${r.assignedId}` }])).values()], [backendItems]);
 
-  // Available data from Odoo backend
-  const [usersList, setUsersList] = useState([]);
-  const [roomRates, setRoomRates] = useState([]);
-  const [servicesList, setServicesList] = useState([]);
-  const [optionsList, setOptionsList] = useState([]);
-  const [carCityRates, setCarCityRates] = useState([]);
-  const [roomsList, setRoomsList] = useState([]);
-  const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
-  const [roomRatesError, setRoomRatesError] = useState('');
-  const [catalogLoadError, setCatalogLoadError] = useState('');
-
-  // Hotel specific fields
-  const [hotelRateId, setHotelRateId] = useState('');
-  const [checkin, setCheckin] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return toLocalDateInput(d);
-  });
-  const [checkout, setCheckout] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 4);
-    return toLocalDateInput(d);
+  const [filters, setFilters] = useState({
+    service: 'all',
+    currency: 'all',
+    status: 'all',
+    providerId: 'all',
+    assignedId: 'all',
+    paymentStatus: 'all',
+    startDate: '',
+    endDate: ''
   });
 
-  // Services / Packages / Cars / Tours / Transfers
-  const [serviceId, setServiceId] = useState('');
-  const [serviceOptionId, setServiceOptionId] = useState('');
-  const [departureAt, setDepartureAt] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 2);
-    d.setHours(9, 0, 0, 0);
-    return toLocalDateTimeInput(d);
-  });
-  const [returnAt, setReturnAt] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const [isSyncing, setIsSyncing] = useState(() => !(Array.isArray(initialBookings) && initialBookings.length > 0));
+  const transientFailuresRef = useRef(0);
+  const retryTimerRef = useRef(null);
 
-  // Common counters
-  const [quantity, setQuantity] = useState(1);
-  const [adults, setAdults] = useState(2);
-  const [children, setChildren] = useState(0);
-  const [leadName, setLeadName] = useState('');
-  const [leadPhone, setLeadPhone] = useState('');
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-
-  // Fetch live catalog items and users when modal opens
-  useEffect(() => {
-    if (!isModalOpen) return;
-    let cancelled = false;
-
-    async function loadBackendData() {
-      setIsLoadingCatalog(true);
-      try {
-        const [usersRes, ratesRes, servicesRes, optionsRes, carRatesRes, roomsRes] =
-          await Promise.allSettled([
-            catalogAdminApi.getUsers(),
-            catalogAdminApi.getRoomRates(),
-            catalogAdminApi.getServices(),
-            catalogAdminApi.getServiceOptions(),
-            catalogAdminApi.getCarCityRates(),
-            catalogAdminApi.getRooms(),
-          ]);
-
-        if (!cancelled) {
-          const failures = [
-            usersRes,
-            ratesRes,
-            servicesRes,
-            optionsRes,
-            carRatesRes,
-            roomsRes,
-          ].filter((result) => result.status === 'rejected');
-          setCatalogLoadError(
-            failures.length
-              ? 'تعذر تحميل بعض بيانات العملاء أو الخدمات. أعد المحاولة قبل إنشاء الحجز.'
-              : '',
-          );
-          if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value?.items)) {
-            const verifiedCustomers = usersRes.value.items.filter(
-              (user) => user.role === 'customer' && user.verified === true && user.active !== false,
-            );
-            setUsersList(verifiedCustomers);
-            setCustomerId((current) =>
-              verifiedCustomers.some((user) => String(user.id) === String(current)) ? current : '',
-            );
-          }
-          if (ratesRes.status === 'fulfilled' && Array.isArray(ratesRes.value?.items)) {
-            const activeRates = ratesRes.value.items.filter(
-              (rate) => rate.active !== false && rate.published !== false,
-            );
-            setRoomRates(activeRates);
-            setRoomRatesError('');
-            setHotelRateId((current) =>
-              activeRates.some((rate) => String(rate.id) === String(current)) ? current : '',
-            );
-          } else if (ratesRes.status === 'rejected') {
-            setRoomRates([]);
-            setHotelRateId('');
-            setRoomRatesError(
-              ratesRes.reason instanceof Error
-                ? ratesRes.reason.message
-                : 'تعذر تحميل أسعار الغرف.',
-            );
-          }
-          if (servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value?.items)) {
-            setServicesList(servicesRes.value.items);
-          }
-          if (optionsRes.status === 'fulfilled' && Array.isArray(optionsRes.value?.items)) {
-            setOptionsList(optionsRes.value.items);
-          }
-          if (carRatesRes.status === 'fulfilled' && Array.isArray(carRatesRes.value?.items)) {
-            setCarCityRates(carRatesRes.value.items.filter((rate) => rate.active !== false));
-          }
-          if (roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value?.items)) {
-            setRoomsList(roomsRes.value.items);
-          }
-        }
-      } catch (err) {
-        console.warn('Could not load backend options:', err);
-      } finally {
-        if (!cancelled) setIsLoadingCatalog(false);
-      }
-    }
-
-    loadBackendData();
-    return () => {
-      cancelled = true;
-    };
-  }, [isModalOpen]);
-
-  // Update selected serviceId when serviceType changes
-  useEffect(() => {
-    const matching = servicesList.filter(
-      (s) => s.service_type === serviceType && s.active !== false && s.published !== false,
-    );
-    setServiceId((current) =>
-      matching.some((service) => String(service.id) === String(current)) ? current : '',
-    );
-  }, [serviceType, servicesList]);
-
-  if (!isModalOpen) return null;
-
-  const handleReloadRoomRates = async () => {
-    setIsLoadingCatalog(true);
-    setRoomRatesError('');
+  const loadBackendBookings = useCallback(async (force = false) => {
+    setIsSyncing(true);
     try {
-      const result = await catalogAdminApi.getRoomRates(undefined, true);
-      const activeRates = (result.items || []).filter(
-        (rate) => rate.active !== false && rate.published !== false,
-      );
-      setRoomRates(activeRates);
-      setHotelRateId('');
-    } catch (err) {
-      setRoomRatesError(errorText(err, lang, 'تعذر تحميل أسعار الغرف.'));
-    } finally {
-      setIsLoadingCatalog(false);
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setIsSubmitting(true);
-
-    try {
-      if (!leadName.trim()) throw new Error('اكتب اسم المسافر الرئيسي.');
-      if (!/^\+?\d{8,15}$/.test(leadPhone.replace(/[\s-]/g, ''))) {
-        throw new Error('اكتب رقم موبايل صحيح للمسافر الرئيسي مع كود الدولة إن أمكن.');
-      }
-      const payload = {
-        service_type: serviceType,
-        passenger_details: [{ name: leadName.trim(), phone: leadPhone.trim() }],
-        quantity: Math.max(1, Number(quantity) || 1),
-        adults: Math.max(1, Number(adults) || 1),
-        children: Math.max(0, Number(children) || 0),
-      };
-
-      if (customerId && customerId.trim()) {
-        const parsedCust = parseInt(customerId.trim(), 10);
-        if (!isNaN(parsedCust) && parsedCust > 0) {
-          if (!usersList.some((user) => String(user.id) === String(parsedCust))) {
-            throw new Error('اختر عميلاً موثقاً من القائمة أو اترك الحقل فارغاً.');
-          }
-          payload.customer_id = parsedCust;
-        }
-      }
-
-      if (serviceType === 'hotel') {
-        if (!roomRates.some((rate) => String(rate.id) === String(hotelRateId)))
-          throw new Error('اختر سعر غرفة موجوداً من القائمة أو أعد تحميل أسعار الغرف.');
-        if (!checkin || !checkout) throw new Error('يرجى تحديد تاريخ الوصول والمغادرة.');
-        if (checkin >= checkout) throw new Error('تاريخ المغادرة يجب أن يكون بعد تاريخ الوصول.');
-
-        payload.hotel_rate_id = parseInt(hotelRateId, 10);
-        payload.checkin = checkin;
-        payload.checkout = checkout;
+      const res = await bookingsApi.listBookings({ limit: 100 }, force);
+      if (res && Array.isArray(res.items)) {
+        transientFailuresRef.current = 0;
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+        const mapped = res.items.map(bookingsApi.mapRecordToRow);
+        setBackendItems(mapped);
+        window.dispatchEvent(new CustomEvent('yar:bookings-loaded', { detail: mapped }));
+        setLoadError('');
+        return true;
       } else {
-        if (!serviceId) throw new Error('يرجى اختيار الخدمة المطلوبة.');
-        if (!departureAt) throw new Error('يرجى تحديد موعد الانطلاق.');
-        if (returnAt && returnAt <= departureAt) {
-          throw new Error('موعد العودة يجب أن يكون بعد موعد الانطلاق.');
-        }
-
-        payload.service_id = parseInt(serviceId, 10);
-        payload.departure_at = departureAt;
-        if (serviceOptionId && serviceOptionId.trim()) {
-          payload.service_option_id = parseInt(serviceOptionId, 10);
-        }
-        if (returnAt && returnAt.trim()) {
-          payload.return_at = returnAt;
-        }
-        if (serviceType === 'package' || serviceType === 'tour') {
-          // Pricing core requires checkin/checkout dates for packages and tours;
-          // departure_at alone is rejected with 400.
-          const option = optionsList.find((o) => String(o.id) === String(serviceOptionId));
-          const nights = Math.max(1, Number(option?.nights) || 1);
-          const start = new Date(`${departureAt.slice(0, 10)}T00:00:00`);
-          const end = new Date(start);
-          end.setDate(end.getDate() + nights);
-          payload.checkin = toLocalDateInput(start);
-          payload.checkout = toLocalDateInput(end);
-        }
-        if (serviceType === 'car') {
-          const service = servicesList.find((item) => String(item.id) === String(serviceId));
-          const rate = carCityRates.find((item) => String(item.service_id) === String(serviceId));
-          if (!rate && !service?.city)
-            throw new Error('لا يوجد سعر مدينة مسجل لهذه السيارة؛ أضف سعر مدينة أولاً.');
-          payload.car_city = rate?.city || service.city;
-          payload.car_trip_type = returnAt ? 'roundtrip' : 'pickup';
-          if (rate) payload.car_rate_id = rate.id;
-          payload.checkin = departureAt.slice(0, 10);
-          payload.checkout = returnAt
-            ? returnAt.slice(0, 10)
-            : toLocalDateInput(
-                new Date(new Date(`${departureAt.slice(0, 10)}T00:00:00`).getTime() + 86400000),
-              );
-          if (payload.checkout <= payload.checkin) {
-            payload.checkout = toLocalDateInput(
-              new Date(new Date(`${payload.checkin}T00:00:00`).getTime() + 86400000),
-            );
-          }
-        }
+        setBackendItems(prev => (prev && prev.length > 0 ? prev : []));
+        setLoadError('استجابة الحجوزات غير مكتملة.');
+        return false;
       }
-
-      // Execute live creation via API 039
-      const createdRecord = await bookingsApi.createBooking(payload);
-
-      toast({
-        ar: `تم إنشاء الحجز على السيرفر بنجاح برقم ${createdRecord.reference || createdRecord.id}.`,
-        en: `Booking created on the server successfully (${createdRecord.reference || createdRecord.id}).`,
-      });
-      window.dispatchEvent(new CustomEvent('yar:bookings-updated', { detail: createdRecord }));
-      (onSuccess || onCreated)?.(createdRecord);
-      onClose();
     } catch (err) {
-      setErrorMsg(errorText(err, lang, 'حدث خطأ أثناء إرسال الحجز إلى الخادم.'));
+      console.warn('Backend bookings fetch:', err);
+      setLoadError(errorText(err, lang, 'تعذر تحميل الحجوزات.'));
+      setBackendItems(prev => prev || []);
+      const transient = err?.status === 502 || err?.status === 504 || err instanceof TypeError;
+      if (transient && transientFailuresRef.current < 2) {
+        transientFailuresRef.current += 1;
+        const delay = transientFailuresRef.current * 1500;
+        retryTimerRef.current = setTimeout(() => loadBackendBookings(true), delay);
+      }
+      return false;
     } finally {
-      setIsSubmitting(false);
+      setIsSyncing(false);
+    }
+  }, []);
+
+  const handleSync = async () => {
+    transientFailuresRef.current = 0;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    try {
+      const ok = await loadBackendBookings(true);
+      if (!ok) toast({ ar: 'تعذرت المزامنة مع الخادم.', en: 'Sync with the server failed.' });
+    } catch {
+      toast({ ar: 'تعذرت المزامنة مع الخادم.', en: 'Sync with the server failed.' });
     }
   };
 
-  const matchingServices = servicesList.filter(
-    (s) => s.service_type === serviceType && s.active !== false && s.published !== false,
-  );
-  const matchingOptions = optionsList.filter(
-    (o) =>
-      String(o.service_id) === String(serviceId) && o.active !== false && o.published !== false,
-  );
+  useEffect(() => {
+    if (Array.isArray(initialBookings) && initialBookings.length > 0) {
+      setBackendItems(prev => (prev && prev.length > 0 ? prev : initialBookings));
+      setIsSyncing(false);
+    }
+  }, [initialBookings]);
 
-  const serviceTypeLabels = {
-    package: 'باقة سفر متكاملة',
-    tour: 'جولة سياحية',
-    transfer: 'نقل واستقبال',
-    car: 'تأجير سيارة',
-    hotel: 'حجز فندقي',
+  useEffect(() => {
+    loadBackendBookings();
+
+    const handleLoaded = event => {
+      if (Array.isArray(event?.detail) && event.detail.length > 0) {
+        setBackendItems(event.detail);
+        setIsSyncing(false);
+      }
+    };
+
+    const handleUpdate = event => {
+      transientFailuresRef.current = 0;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      const created = event?.detail;
+      if (created?.id != null) {
+        const createdRow = bookingsApi.mapRecordToRow(created);
+        setBackendItems(current => {
+          const rows = current || [];
+          return [createdRow, ...rows.filter(row => row.rawId !== createdRow.rawId && row.id !== createdRow.id)];
+        });
+      }
+      loadBackendBookings(true);
+    };
+
+    window.addEventListener('yar:bookings-loaded', handleLoaded);
+    window.addEventListener('yar:bookings-updated', handleUpdate);
+
+    return () => {
+      window.removeEventListener('yar:bookings-loaded', handleLoaded);
+      window.removeEventListener('yar:bookings-updated', handleUpdate);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, [loadBackendBookings]);
+
+  const activeBookings = useMemo(() => {
+    if (backendItems !== null) return backendItems;
+    return [];
+  }, [backendItems]);
+
+  const numFormat = useMemo(() => new Intl.NumberFormat('en-US'), []);
+  const num = val => numFormat.format(Number(val) || 0);
+  const statusLabels = { ...M.statuses, confirmed: 'مؤكد' };
+
+  // Filtered rows
+  const filteredRows = useMemo(() => {
+    try {
+      const query = (effectiveSearchQuery || '').trim().toLocaleLowerCase();
+      return activeBookings.filter(r => {
+        const paid = r.due_iqd != null
+          ? Number(r.due_iqd) <= 0
+          : Number(r.total_iqd) > 0 && Number(r.collected_iqd || 0) >= Number(r.total_iqd);
+        const date = r.date || '';
+        return (filters.service === 'all' || r.service === filters.service)
+          && (filters.currency === 'all' || r.currency === filters.currency)
+          && (filters.status === 'all' || r.status === filters.status)
+          && (filters.providerId === 'all' || String(r.supplier_id || '') === filters.providerId)
+          && (filters.assignedId === 'all' || String(r.assignedId || '') === filters.assignedId)
+          && (filters.paymentStatus === 'all' || (filters.paymentStatus === 'paid') === paid)
+          && (!filters.startDate || date >= filters.startDate)
+          && (!filters.endDate || date <= filters.endDate)
+          && (!query || `${r.id} ${r.customer || ''} ${r.phone || ''} ${r.customer_phone || ''} ${r.reference || ''}`.toLocaleLowerCase().includes(query));
+      });
+    } catch {
+      return [];
+    }
+  }, [filters, effectiveSearchQuery, activeBookings]);
+
+  // Stat calculations
+  const stats = useMemo(() => {
+    const total = filteredRows.length;
+    const awaiting = filteredRows.filter(r => r.status === 'awaiting').length;
+    const processing = filteredRows.filter(r => r.status === 'processing').length;
+    const unpaid = filteredRows.filter(r =>
+      !['cancelled', 'rejected'].includes(r.status) && (r.due_iqd != null ? Number(r.due_iqd) > 0 : Number(r.collected_iqd || 0) < Number(r.total_iqd || 0))
+    ).length;
+    return { total, awaiting, processing, unpaid };
+  }, [filteredRows]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const currentPageSafe = Math.min(page, totalPages);
+  const startIdx = (currentPageSafe - 1) * pageSize;
+  const pageRows = filteredRows.slice(startIdx, startIdx + pageSize);
+
+  const handleResetFilters = () => {
+    setFilters({
+      service: 'all',
+      currency: 'all',
+      status: 'all',
+      providerId: 'all',
+      assignedId: 'all',
+      paymentStatus: 'all',
+      startDate: '',
+      endDate: ''
+    });
+    onSearchChange?.('');
+    setPage(1);
+  };
+
+  const handleExportCSV = () => {
+    try {
+      const rows = [['رقم الطلب', 'تاريخ الإنشاء', 'العميل', 'الخدمة', 'الحالة', 'العملة', 'الإجمالي IQD', 'المحصّل IQD', 'المسترد IQD', 'المتبقي IQD', 'الموظف', 'المزوّد'],
+        ...filteredRows.map(r => [r.id, r.date, r.customer, M.services[r.service] || r.service, statusLabels[r.status] || r.status, r.currency, r.total_iqd, r.collected_iqd, r.refunded_iqd, r.due_iqd, r.assigned, r.provider])];
+      const csv = rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `YAR-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ ar: 'تم تصدير الحجوزات المحملة وفق المرشحات.', en: 'Loaded bookings exported with current filters.' });
+    } catch (e) {
+      toast(errorText(e, lang));
+    }
   };
 
   return (
-    <Drawer open={isModalOpen} onClose={onClose} eyebrow="حجز جديد" title="إدخال حجز جديد">
-      <div className="ops-create-modal" style={{ padding: '4px 0' }}>
-        <p
-          className="ops-note"
-          style={{ marginBottom: 16, fontSize: 13, lineHeight: 1.6, color: 'var(--muted)' }}
-        >
-          يتم تسجيل الحجز مباشرة في قاعدة البيانات، وتُحسب الأسعار وسعر صرف العملات والخصومات آلياً.
-        </p>
-
-        {errorMsg && (
-          <div
-            className="ops-form-error wide"
-            role="alert"
-            style={{
-              marginBottom: 16,
-              padding: '10px 14px',
-              background: 'rgba(239, 68, 68, 0.1)',
-              border: '1px solid var(--c-ef4444)',
-              borderRadius: 8,
-              color: 'var(--c-ef4444)',
-              fontSize: 13,
-            }}
+    <div className="ops-page">
+      <div className="page-heading ops-heading">
+        <div>
+          <div className="eyebrow">عمليات الحجوزات والطلبات</div>
+          <h1 id="operations-title" tabIndex={-1}>
+            الحجوزات والطلبات{' '}
+            <span style={{ fontSize: '0.62em', fontWeight: 500, color: 'var(--muted)' }}>
+              ({activeBookings.length})
+            </span>
+          </h1>
+          <p>تابع الطلب من الاستفسار حتى التأكيد، مع تفاصيل الخدمة والمسؤول وسجل المتابعة.</p>
+        </div>
+        <div className="heading-actions">
+          <button
+            type="button"
+            className="button primary"
+            data-ops-add
+            onClick={handleCreate}
           >
-            <strong>خطأ: </strong> {errorMsg}
-          </div>
-        )}
-        {catalogLoadError && (
-          <div className="ops-form-error wide" role="alert" style={{ marginBottom: 16 }}>
-            {catalogLoadError}
-          </div>
-        )}
+            <i data-icon="plus"><Icon name="plus" /></i>
+            إدخال طلب يدوي
+          </button>
+        </div>
+      </div>
 
-        <form className="ops-form-grid" onSubmit={handleSubmit}>
-          {/* Service Type */}
-          <label className="ops-field wide">
-            <span>
-              نوع الخدمة<span className="required-mark">*</span>
-            </span>
-            <select
-              value={serviceType}
-              onChange={(e) => setServiceType(e.target.value)}
-              style={{ fontWeight: 600 }}
-            >
-              <option value="package">باقة سفر متكاملة</option>
-              <option value="hotel">حجز فندقي</option>
-              <option value="tour">جولة سياحية</option>
-              <option value="transfer">نقل واستقبال</option>
-              <option value="car">تأجير سيارة</option>
-            </select>
-          </label>
 
-          {/* Customer Dropdown */}
-          <label className="ops-field wide">
-            <span>حساب العميل (اختياري)</span>
-            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-              <option value="">حجز مباشر باسم الإدارة (افتراضي)</option>
-              {usersList.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-            <small style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4 }}>
-              يمكنك اختيار حساب عميل مسجل، أو تركه باسم الإدارة.
-            </small>
-          </label>
 
-          {/* Hotel Specific Fields */}
-          {serviceType === 'hotel' ? (
-            <>
-              <div className="ops-field wide" style={{ marginBottom: 8 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 4,
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>
-                    سعر الغرفة<span className="required-mark">*</span>
-                  </span>
-                </div>
+      <div className="ops-stats">
+        <div className="ops-stat">
+          <span>الطلبات المطابقة</span>
+          <strong>{stats.total}</strong>
+        </div>
+        <div className="ops-stat">
+          <span>بانتظار المتابعة</span>
+          <strong>{stats.awaiting}</strong>
+        </div>
+        <div className="ops-stat">
+          <span>قيد المعالجة</span>
+          <strong>{stats.processing}</strong>
+        </div>
+        <div className="ops-stat">
+          <span>غير مدفوع</span>
+          <strong>{stats.unpaid}</strong>
+        </div>
+      </div>
 
-                {roomRates.length > 0 ? (
-                  <select
-                    value={hotelRateId}
-                    onChange={(e) => setHotelRateId(e.target.value)}
-                    required
-                  >
-                    <option value="">-- اختر الغرفة من القائمة --</option>
-                    {roomRates.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name || 'غرفة فندقية'} {r.price_usd ? `(${r.price_usd} دولار)` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div>
-                    <small
-                      style={{
-                        color: 'var(--c-ef4444)',
-                        fontSize: 11,
-                        marginTop: 4,
-                        display: 'block',
-                      }}
-                    >
-                      {roomRatesError ||
-                        'لا توجد أسعار غرف محمّلة. يجب اختيار سعر غرفة موجود على الخادم؛ لا يمكن إدخال رقم يدوي.'}
-                    </small>
-                    {roomRatesError && (
-                      <button
-                        type="button"
-                        className="quiet-button"
-                        onClick={handleReloadRoomRates}
-                        disabled={isLoadingCatalog}
-                      >
-                        {isLoadingCatalog ? 'جاري إعادة التحميل...' : 'إعادة تحميل أسعار الغرف'}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <label className="ops-field">
-                <span>
-                  تاريخ الوصول<span className="required-mark">*</span>
-                </span>
-                <input
-                  type="date"
-                  value={checkin}
-                  onChange={(e) => setCheckin(e.target.value)}
-                  required
-                />
-              </label>
-
-              <label className="ops-field">
-                <span>
-                  تاريخ المغادرة<span className="required-mark">*</span>
-                </span>
-                <input
-                  type="date"
-                  value={checkout}
-                  onChange={(e) => setCheckout(e.target.value)}
-                  required
-                />
-              </label>
-            </>
-          ) : (
-            /* Service / Package / Tour / Transfer / Car Fields */
-            <>
-              <div className="ops-field wide" style={{ marginBottom: 8 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 4,
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>
-                    الخدمة المطلوبة<span className="required-mark">*</span>
-                  </span>
-                </div>
-
-                {matchingServices.length > 0 ? (
-                  <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} required>
-                    <option value="">-- اختر الخدمة من القائمة --</option>
-                    {matchingServices.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} {s.city ? `· ${s.city}` : ''}{' '}
-                        {s.price_usd ? `(${s.price_usd} دولار)` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div>
-                    <small
-                      style={{
-                        color: 'var(--c-ef4444)',
-                        fontSize: 11,
-                        marginTop: 4,
-                        display: 'block',
-                      }}
-                    >
-                      لا توجد خدمة نشطة من نوع «{serviceTypeLabels[serviceType]}» في الخادم. أضف
-                      الخدمة من إدارة الخدمات ثم أعد المحاولة.
-                    </small>
-                  </div>
-                )}
-              </div>
-
-              {/* Service Option Dropdown */}
-              <label className="ops-field wide">
-                <span>الخيارات الإضافية (اختياري)</span>
-                {matchingOptions.length > 0 ? (
-                  <select
-                    value={serviceOptionId}
-                    onChange={(e) => setServiceOptionId(e.target.value)}
-                  >
-                    <option value="">بدون خيارات إضافية (افتراضي)</option>
-                    {matchingOptions.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} {o.price_usd ? `(+${o.price_usd} دولار)` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="ops-note">لا توجد خيارات نشطة لهذه الخدمة.</span>
-                )}
-              </label>
-
-              <label className="ops-field">
-                <span>
-                  موعد الانطلاق<span className="required-mark">*</span>
-                </span>
-                <input
-                  type="datetime-local"
-                  value={departureAt}
-                  onChange={(e) => setDepartureAt(e.target.value)}
-                  required
-                />
-              </label>
-
-              <label className="ops-field">
-                <span>موعد العودة (اختياري)</span>
-                <input
-                  type="datetime-local"
-                  value={returnAt}
-                  min={departureAt || undefined}
-                  onChange={(e) => setReturnAt(e.target.value)}
-                />
-              </label>
-            </>
-          )}
-
-          {/* Counts */}
-          <label className="ops-field">
-            <span>
-              {serviceType === 'hotel' ? 'عدد الغرف' : 'الكمية'}
-              <span className="required-mark">*</span>
-            </span>
-            <NumberInput
-              allowDecimals={false}
-              min="1"
-              max="20"
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-              required
-            />
-          </label>
-
-          <label className="ops-field">
-            <span>
-              عدد البالغين<span className="required-mark">*</span>
-            </span>
-            <NumberInput
-              allowDecimals={false}
-              min="1"
-              max="50"
-              value={adults}
-              onChange={(e) => setAdults(Number(e.target.value))}
-              required
-            />
-          </label>
-
-          <label className="ops-field">
-            <span>
-              اسم المسافر الرئيسي<span className="required-mark">*</span>
-            </span>
+      <section className="panel ops-card">
+        {loadError && <div className="ops-form-error wide" role="alert" style={{ margin: 16 }}>{loadError} <button type="button" className="quiet-button" onClick={() => loadBackendBookings(true)}>إعادة المحاولة</button></div>}
+        <div className="ops-toolbar" style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <label className="ops-search" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 260, maxWidth: 440, background: 'var(--c-f7f9f3)', border: '1px solid var(--c-e2e9da)', borderRadius: 7, padding: '7px 12px' }}>
+            <i data-icon="search"><Icon name="search" /></i>
             <input
-              type="text"
-              value={leadName}
-              onChange={(e) => setLeadName(e.target.value)}
-              placeholder="مثال: أحمد علي"
-              required
+              type="search"
+              value={effectiveSearchQuery}
+              onChange={e => { onSearchChange?.(e.target.value); setPage(1); }}
+              placeholder="ابحث عن حجز أو اسم عميل أو مرجع..."
+              style={{ border: 0, background: 'none', outline: 0, width: '100%', font: 'inherit', fontSize: 12, color: 'var(--green)' }}
             />
           </label>
-
-          <label className="ops-field">
-            <span>
-              موبايل المسافر الرئيسي<span className="required-mark">*</span>
-            </span>
-            <input
-              type="tel"
-              dir="ltr"
-              value={leadPhone}
-              onChange={(e) => setLeadPhone(e.target.value)}
-              placeholder="07700000000"
-              required
-            />
-          </label>
-
-          <label className="ops-field wide">
-            <span>عدد الأطفال</span>
-            <NumberInput
-              allowDecimals={false}
-              min="0"
-              max="20"
-              value={children}
-              onChange={(e) => setChildren(Number(e.target.value))}
-            />
-          </label>
-
-          {/* Submit Buttons */}
-          <div
-            className="ops-form-actions wide"
-            style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'flex-end' }}
-          >
+          <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
-              className="button secondary"
-              onClick={onClose}
-              disabled={isSubmitting || Boolean(catalogLoadError)}
+              className="quiet-button"
+              onClick={handleSync}
+              disabled={isSyncing}
+              title="مزامنة مع خادم Odoo"
             >
-              إلغاء
+              <i data-icon="refresh" className={isSyncing ? 'animate-spin' : undefined}><Icon name="refresh" /></i>
+              {isSyncing ? 'جاري المزامنة...' : 'تحديث'}
             </button>
-            <button type="submit" className="button primary" disabled={isSubmitting}>
-              {isSubmitting ? 'جاري الحفظ...' : 'تأكيد وحفظ الحجز'}
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={handleExportCSV}
+            >
+              <i data-icon="download"><Icon name="download" /></i>
+              تصدير CSV
+            </button>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={handleResetFilters}
+            >
+              إعادة ضبط
             </button>
           </div>
-        </form>
-      </div>
-    </Drawer>
+        </div>
+
+        {/* Filters Grid */}
+        <div className="ops-filters" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12, padding: '16px 20px', background: 'var(--c-fafbf7)', borderBottom: '1px solid var(--border)' }}>
+          <label className="ops-field">
+            <span>الخدمة</span>
+            <select
+              value={filters.service}
+              onChange={e => { setFilters({ ...filters, service: e.target.value }); setPage(1); }}
+            >
+              <option value="all">كل الخدمات</option>
+              {Object.entries(M.services).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>العملة</span>
+            <select
+              value={filters.currency}
+              onChange={e => { setFilters({ ...filters, currency: e.target.value }); setPage(1); }}
+            >
+              <option value="all">كل العملات</option>
+              <option value="IQD">دينار عراقي · IQD</option>
+              <option value="USD">دولار أمريكي · USD</option>
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>الحالة</span>
+            <select
+              value={filters.status}
+              onChange={e => { setFilters({ ...filters, status: e.target.value }); setPage(1); }}
+            >
+              <option value="all">كل الحالات</option>
+              {Object.entries(statusLabels).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>حالة الدفع</span>
+            <select
+              value={filters.paymentStatus}
+              onChange={e => { setFilters({ ...filters, paymentStatus: e.target.value }); setPage(1); }}
+            >
+              <option value="all">الكل</option>
+              <option value="paid">مدفوع</option>
+              <option value="unpaid">غير مدفوع</option>
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>المزوّد</span>
+            <select
+              value={filters.providerId}
+              onChange={e => { setFilters({ ...filters, providerId: e.target.value }); setPage(1); }}
+            >
+              <option value="all">كل المزوّدين</option>
+              {providers.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>الموظف</span>
+            <select
+              value={filters.assignedId}
+              onChange={e => { setFilters({ ...filters, assignedId: e.target.value }); setPage(1); }}
+            >
+              <option value="all">كل الموظفين</option>
+              {staffList.map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="ops-field">
+            <span>من تاريخ</span>
+            <input
+              type="date"
+              value={filters.startDate}
+              onChange={e => { setFilters({ ...filters, startDate: e.target.value }); setPage(1); }}
+            />
+          </label>
+
+          <label className="ops-field">
+            <span>إلى تاريخ</span>
+            <input
+              type="date"
+              value={filters.endDate}
+              onChange={e => { setFilters({ ...filters, endDate: e.target.value }); setPage(1); }}
+            />
+          </label>
+        </div>
+
+        {/* Table */}
+        <div className="table-scroll">
+          {isSyncing ? (
+            <TableSkeleton
+              tableClassName="ops-table"
+              headers={['الطلب / العميل', 'الخدمة / المسار', 'تاريخ الإنشاء', 'المبلغ', 'المسؤول / المزوّد', 'الحالة', 'الإجراء']}
+              rows={8}
+              label="جاري تحميل الحجوزات..."
+            />
+          ) : pageRows.length > 0 ? (
+            <table className="ops-table">
+              <thead>
+                <tr>
+                  <th>الطلب / العميل</th>
+                  <th>الخدمة / المسار</th>
+                  <th>تاريخ الإنشاء</th>
+                  <th>المبلغ</th>
+                  <th>المسؤول / المزوّد</th>
+                  <th>الحالة</th>
+                  <th>الإجراء</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map(r => {
+                  const initials = r.initials || r.customer?.slice(0, 2);
+                  const isPaid = r.due_iqd != null ? Number(r.due_iqd) <= 0 : Number(r.total_iqd) > 0 && Number(r.collected_iqd || 0) >= Number(r.total_iqd);
+                  const serviceLabel = M.services[r.service] || r.service;
+
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <div className="customer-cell">
+                          {initials && <span className="customer-initial">{initials}</span>}
+                          <div>
+                            {r.customer && <strong className="customer-name">{r.customer}</strong>}
+                            <span className="booking-id">{r.id}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="service-route">
+                          <strong>{serviceLabel}</strong>
+                        </div>
+                        <small className="service-detail">{r.detail}</small>
+                      </td>
+                      <td>
+                        <div>{r.date}</div>
+                      </td>
+                      <td>
+                        <div className="row-amount">
+                          <bdi>{num(r.amount)}</bdi>
+                          <small>{r.currency === 'USD' ? '$' : 'د.ع'}</small>
+                        </div>
+                        <small className={`payment-status ${isPaid ? 'paid' : 'pending'}`}>
+                          {isPaid ? 'مدفوع' : 'غير مدفوع'}
+                        </small>
+                      </td>
+                      <td>
+                        <div>{r.assigned || 'غير مسند'}</div>
+                        <small style={{ color: 'var(--muted)' }}>{r.provider}</small>
+                      </td>
+                      <td>
+                        <span className={`status ${r.status}`}>
+                          {statusLabels[r.status] || r.status}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="catalog-edit"
+                          onClick={() => onOpenBooking(r.id)}
+                        >
+                          <i><Icon name="layers" /></i>
+                          تفاصيل
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <div className="empty-state" style={{ padding: '40px 20px', textAlign: 'center' }}>
+              <i data-icon="search"><Icon name="search" /></i>
+              <strong>{activeBookings.length === 0 ? 'لا توجد حجوزات مسجلة على الخادم بعد' : 'لا توجد طلبات مطابقة'}</strong>
+              <p>
+                {activeBookings.length === 0
+                  ? 'قاعدة بيانات السيرفر الحالية لا تحتوي على حجوزات. يمكنك إنشاء حجز حقيقي الآن بالضغط على زر «إدخال طلب يدوي».'
+                  : 'جرّب تغيير المرشحات أو مسح البحث.'}
+              </p>
+              {activeBookings.length === 0 ? (
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={handleCreate}
+                  style={{ marginTop: 12 }}
+                >
+                  <i data-icon="plus"><Icon name="plus" /></i>
+                  إدخال طلب يدوي
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={handleResetFilters}
+                >
+                  مسح التصفية
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        {activeBookings.length === 100 && <p className="ops-note" style={{ paddingInline: 20 }}>يعيد الخادم حتى 100 حجز في الطلب الواحد؛ الفلاتر الحالية تعمل على السجلات التي أرجعها الـAPI.</p>}
+
+        {/* Footer */}
+        <div className="table-footer">
+          <span aria-live="polite">
+            {filteredRows.length > 0
+              ? `عرض ${startIdx + 1}–${Math.min(startIdx + pageSize, filteredRows.length)} من ${filteredRows.length} طلبًا`
+              : 'لا توجد نتائج'}
+          </span>
+          <div className="pagination">
+            <button
+              type="button"
+              aria-label="الصفحة السابقة"
+              disabled={currentPageSafe === 1}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+            >
+              <i data-icon="back"><Icon name="back" /></i>
+            </button>
+            <span>{currentPageSafe}</span>
+            <button
+              type="button"
+              aria-label="الصفحة التالية"
+              disabled={currentPageSafe === totalPages}
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+            >
+              <i data-icon="chevronLeft"><Icon name="chevronLeft" /></i>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
 
-export default CreateBookingModal;
+export default BookingsPage;
+
