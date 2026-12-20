@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useT, usePrefs } from '../../i18n/prefs';
 import { errorText } from '../../i18n/errorText';
 import { systemResetApi, RESET_CONFIRMATION_PHRASE } from '../../services/api/systemResetApi';
@@ -96,6 +97,7 @@ export function ResetDataButton() {
   const [preview, setPreview] = useState(null);
   const [phrase, setPhrase] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState(null);
@@ -235,7 +237,10 @@ export function ResetDataButton() {
                   </label>
                   <label style={S.field}>
                     {t('كلمة مرور المدير', 'Admin password')}
-                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} name="yar-reset-secret-x7" autoComplete="new-password" style={S.input} />
+                    <span style={{ position: 'relative', display: 'block' }}>
+                      <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} name="yar-reset-secret-x7" autoComplete="new-password" style={{ ...S.input, paddingInlineEnd: 44 }} />
+                      <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? t('إخفاء كلمة المرور', 'Hide password') : t('إظهار كلمة المرور', 'Show password')} title={showPassword ? t('إخفاء كلمة المرور', 'Hide password') : t('إظهار كلمة المرور', 'Show password')} style={{ position: 'absolute', insetInlineEnd: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', cursor: 'pointer', display: 'grid', placeItems: 'center', width: 36, height: 36, padding: 0, color: 'var(--ink)' }}>{showPassword ? <EyeOff /> : <Eye />}</button>
+                    </span>
                   </label>
                   {!canExecute && !busy && (
                     <p role="status" style={{ ...S.note, color: 'var(--danger)', fontWeight: 600 }}>
