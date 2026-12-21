@@ -31,6 +31,9 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
   const [proofUrls, setProofUrls] = useState({});
   const [proofErrors, setProofErrors] = useState({});
   const [proofLoading, setProofLoading] = useState({});
+  const [formError, setFormError] = useState('');
+  const [refundFormError, setRefundFormError] = useState('');
+  const text = (ar, en) => (lang === 'en' ? en : ar);
   const canRefund = can('payment.refund');
 
   useEffect(() => () => {
@@ -52,9 +55,12 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
       const blob = await financeApi.getReceiptProof(receipt.id);
       setProofUrls(current => ({ ...current, [receipt.id]: URL.createObjectURL(blob) }));
     } catch (error) {
+      const missing = error?.status === 404 || error?.code === 'not_found' || error?.code === 'proof_unavailable';
       setProofErrors(current => ({
         ...current,
-        [receipt.id]: errorText(error, lang, 'إثبات الدفع غير متاح حاليًا'),
+        [receipt.id]: missing
+          ? text('لا توجد صورة إثبات مرفقة بهذا الإيصال؛ بيانات الإيصال المسجلة أعلاه هي الإثبات.', 'No proof image is attached to this receipt; the recorded receipt details above are the proof.')
+          : errorText(error, lang, 'إثبات الدفع غير متاح حاليًا'),
       }));
     } finally {
       setProofLoading(current => ({ ...current, [receipt.id]: false }));
@@ -101,6 +107,20 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
 
   const submitReceipt = event => {
     event.preventDefault();
+    const value = Number(amount);
+    if (!amount || !Number.isFinite(value) || value <= 0) {
+      setFormError(text('اكتب مبلغ الإيصال بالدينار العراقي.', 'Enter the receipt amount in Iraqi dinars.'));
+      return;
+    }
+    if (value > due) {
+      setFormError(text('لا يمكن أن يتجاوز مبلغ الإيصال المبلغ المتبقي.', 'The receipt amount cannot exceed the remaining amount.'));
+      return;
+    }
+    if (!paymentReference.trim()) {
+      setFormError(text('اكتب مرجع الإيصال.', 'Enter the receipt reference.'));
+      return;
+    }
+    setFormError('');
     run(() => financeApi.createReceipt({
       booking_id: Number(booking.id), amount_iqd: Number(amount), method,
       payment_reference: paymentReference.trim(),
@@ -109,6 +129,16 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
 
   const submitRefund = event => {
     event.preventDefault();
+    const value = Number(refundAmount);
+    if (!refundAmount || !Number.isFinite(value) || value <= 0) {
+      setRefundFormError(text('اكتب مبلغ الاسترداد بالدينار العراقي.', 'Enter the refund amount in Iraqi dinars.'));
+      return;
+    }
+    if (!refundReason.trim()) {
+      setRefundFormError(text('اكتب سبب الاسترداد.', 'Enter the refund reason.'));
+      return;
+    }
+    setRefundFormError('');
     run(() => financeApi.createRefund({ booking_id: Number(booking.id), amount_iqd: Number(refundAmount), reason: refundReason.trim() }))
       .then(ok => { if (ok) { setRefundAmount(''); setRefundReason(''); } });
   };
@@ -149,9 +179,13 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
             <span className={`status ${receipt.state === 'approved' ? 'issued' : receipt.state === 'pending' ? 'processing' : 'cancelled'}`} style={{ marginInlineStart: 8 }}>{stateLabel(receipt.state)}</span>
             <p className="ops-note">المرجع: {receipt.payment_reference || receipt.reference || '—'}{receipt.created_at ? ` · ${receipt.created_at}` : ''}</p>
             <div style={{ margin: '8px 0' }}>
+              {(receipt.has_proof ?? receipt.hasProof ?? receipt.proof_available) === false ? (
+                <p className="ops-note">لا توجد صورة إثبات مرفقة بهذا الإيصال؛ بيانات الإيصال المسجلة أعلاه هي الإثبات.</p>
+              ) : (
               <button type="button" className="button secondary" disabled={proofLoading[receipt.id]} onClick={() => showProof(receipt)}>
                 {proofLoading[receipt.id] ? 'جاري تحميل الإثبات...' : proofUrls[receipt.id] ? 'إخفاء إثبات الدفع' : 'عرض إثبات الدفع'}
               </button>
+              )}
               {proofErrors[receipt.id] && <p className="ops-note" role="alert">{proofErrors[receipt.id]}</p>}
               {proofUrls[receipt.id] && (
                 <img
@@ -174,10 +208,11 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
         )) : <p className="ops-note">لا توجد إيصالات مسجلة لهذا الحجز.</p>}
 
         {due > 0 && booking.state !== 'cancelled' && (
-          <form className="ops-form-grid" onSubmit={submitReceipt}>
-            <label className="ops-field"><span>المبلغ بالدينار العراقي</span><NumberInput allowDecimals={false} min={1} max={due} required value={amount} onChange={e => setAmount(e.target.value)} placeholder="مثال: 1,500,000" /></label>
+          <form className="ops-form-grid" onSubmit={submitReceipt} noValidate>
+            <label className="ops-field"><span>المبلغ بالدينار العراقي *</span><NumberInput allowDecimals={false} min={1} max={due} required value={amount} onChange={e => setAmount(e.target.value)} placeholder="مثال: 1,500,000" /></label>
             <label className="ops-field"><span>طريقة التحصيل</span><select value={method} onChange={e => setMethod(e.target.value)}><option value="office">المكتب</option><option value="bank">تحويل بنكي</option></select></label>
-            <label className="ops-field wide"><span>مرجع الإيصال</span><input required value={paymentReference} onChange={e => setPaymentReference(e.target.value)} /></label>
+            <label className="ops-field wide"><span>مرجع الإيصال *</span><input required value={paymentReference} onChange={e => setPaymentReference(e.target.value)} /></label>
+            {formError && <p className="ops-form-error wide" role="alert">{formError}</p>}
             <button className="button primary wide" disabled={busy}>تسجيل إيصال معلّق للمراجعة</button>
             <p className="ops-note wide">الإيصال الجديد يظل معلّقًا ولا يغيّر المبلغ المحصّل حتى اعتماده من موظف مخوّل.</p>
           </form>
@@ -191,17 +226,18 @@ export function PaymentDetailsModal({ bookingId, onBackToBooking }) {
             <strong>{money(refund.amount_iqd)} · {stateLabel(refund.state)}</strong>
             <p className="ops-note">{refund.reason || '—'} · {refund.payment_reference || refund.reference || '—'}</p>
             {canRefund && refund.state === 'pending' && (
-              <form className="ops-form-grid" onSubmit={event => { event.preventDefault(); run(() => financeApi.approveRefund(refund.id, refundReferences[refund.id] || '')); }}>
-                <label className="ops-field wide"><span>مرجع الصرف بعد التحويل</span><input required value={refundReferences[refund.id] || ''} onChange={e => setRefundReferences({ ...refundReferences, [refund.id]: e.target.value })} /></label>
+              <form className="ops-form-grid" noValidate onSubmit={event => { event.preventDefault(); if (!(refundReferences[refund.id] || '').trim()) { setRefundFormError(text('اكتب مرجع الصرف بعد التحويل.', 'Enter the payout reference after transfer.')); return; } setRefundFormError(''); run(() => financeApi.approveRefund(refund.id, refundReferences[refund.id].trim())); }}>
+                <label className="ops-field wide"><span>مرجع الصرف بعد التحويل *</span><input required value={refundReferences[refund.id] || ''} onChange={e => setRefundReferences({ ...refundReferences, [refund.id]: e.target.value })} /></label>
                 <button className="button primary wide" disabled={busy}>تأكيد صرف الاسترداد</button>
               </form>
             )}
           </article>
         )) : <p className="ops-note">لا توجد طلبات استرداد لهذا الحجز.</p>}
         {canRefund && booking.state === 'cancelled' && collected - refunded > 0 && (
-          <form className="ops-form-grid" onSubmit={submitRefund}>
-            <label className="ops-field"><span>مبلغ الاسترداد IQD</span><NumberInput allowDecimals={false} min={1} max={collected - refunded} required value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder="مثال: 500,000" /></label>
-            <label className="ops-field wide"><span>سبب الاسترداد</span><textarea required value={refundReason} onChange={e => setRefundReason(e.target.value)} /></label>
+          <form className="ops-form-grid" onSubmit={submitRefund} noValidate>
+            <label className="ops-field"><span>مبلغ الاسترداد IQD *</span><NumberInput allowDecimals={false} min={1} max={collected - refunded} required value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder="مثال: 500,000" /></label>
+            <label className="ops-field wide"><span>سبب الاسترداد *</span><textarea required value={refundReason} onChange={e => setRefundReason(e.target.value)} /></label>
+            {refundFormError && <p className="ops-form-error wide" role="alert">{refundFormError}</p>}
             <button className="button secondary wide" disabled={busy}>إنشاء طلب استرداد معلّق</button>
             <p className="ops-note wide">إنشاء الطلب لا يعني صرفه؛ يجب تسجيل مرجع التحويل عند اعتماده.</p>
           </form>

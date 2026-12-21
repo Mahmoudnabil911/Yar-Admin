@@ -188,7 +188,7 @@ async function handleResponse<T>(res: Response, fallbackMsg: string): Promise<T>
 const HOTEL_FIELDS = [
   'name', 'city', 'country', 'address', 'description', 'stars', 'facilities',
   'gallery', 'check_in_time', 'check_out_time', 'cancellation_policy',
-  'published', 'active', 'supplier_id', 'video_url', 'name_en', 'code',
+  'published', 'active', 'video_url', 'name_en', 'code',
   'hotel_type', 'area', 'maps_url', 'landmarks', 'description_en', 'website',
   'phone', 'reception_hours', 'property_policies', 'children_policy',
   'extra_bed_policy', 'pet_policy', 'smoking_policy', 'latitude', 'longitude',

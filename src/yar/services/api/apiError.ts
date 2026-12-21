@@ -137,6 +137,11 @@ export function extractApiError(
   // Collect field/validation errors from any nested structure
   const rawErrors = rec.errors ?? dataRec.errors ?? errRec.errors ?? (Array.isArray(rec.detail) ? rec.detail : undefined);
   const { fieldErrors, summaryAr, summaryEn } = extractFieldErrors(rawErrors);
+  // Booking-style errors carry error.field + error.reason; surface them so
+  // a generic 400 still tells the user which field the server rejected.
+  if (typeof errRec.field === 'string' && errRec.field && !fieldErrors[errRec.field]) {
+    fieldErrors[errRec.field] = typeof errRec.reason === 'string' && errRec.reason ? errRec.reason : code;
+  }
 
   // Priority order for backend message:
   // 1. envelope.message (bilingual object or string)

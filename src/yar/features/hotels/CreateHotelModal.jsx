@@ -134,6 +134,11 @@ export function CreateHotelModal({
       if (!name.trim()) {
         throw new Error(lang === 'en' ? 'Enter the hotel name.' : 'يرجى كتابة اسم الفندق.');
       }
+      // Odoo model constraint (not in the documented schema): creating a
+      // hotel without a city returns a generic 400 invalid_request.
+      if (!String(fields.city ?? '').trim()) {
+        throw new Error(lang === 'en' ? 'Enter the hotel city.' : 'يرجى كتابة مدينة الفندق.');
+      }
       const payload = {
         name: name.trim(),
         published: Boolean(published),
@@ -282,7 +287,7 @@ export function CreateHotelModal({
 
           {TEXT_FIELDS.map(([key, label, type, dir, wide]) => (
             <label key={key} className={`ops-field${wide ? ' wide' : ''}`}>
-              <span>{label}</span>
+              <span>{label}{key === 'city' && <span className="required-mark">*</span>}</span>
               {type === 'textarea' ? (
                 <textarea
                   rows={3}
