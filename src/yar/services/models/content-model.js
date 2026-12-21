@@ -3,7 +3,7 @@
 
   const kinds = {
     home: 'الرئيسية', banners: 'البنرات والعروض', destinations: 'الوجهات',
-    notifications: 'الإشعارات', faqs: 'الأسئلة الشائعة', support: 'الدعم والتواصل',
+    notifications: 'الإشعارات', faqs: 'الأسئلة الشائعة', support: 'الدعم والتواصل', page: 'الصفحات',
   };
   const schemas = {
     home: ['title', 'tagline'],
@@ -12,6 +12,7 @@
     notifications: ['title', 'body', 'category', 'audience', 'target', 'startDate', 'endDate'],
     faqs: ['category', 'question', 'answer'],
     support: ['title', 'body', 'whatsapp', 'phone', 'buttonLabel', 'message', 'hours'],
+    page: ['slug', 'title', 'excerpt', 'body_html', 'startDate', 'endDate'],
   };
   const singletonIds = { home: 'home-id', support: 'support-id' };
   const targets = new Set(['packages', 'package', 'hotels', 'flights', 'transfers', 'tours', 'destination', 'help']);
@@ -104,6 +105,7 @@
       if (!payload.question) return 'اكتب السؤال قبل النشر.';
       if (!payload.answer) return 'اكتب إجابة السؤال قبل النشر.';
     }
+    if (kind === 'page' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(payload.slug || '')) return 'اكتب رابط صفحة (slug) بحروف إنجليزية صغيرة وأرقام وشرطات فقط، مثل about-us.';
     if (kind === 'support') {
       if (!/^\d{10,15}$/.test(payload.whatsapp)) return 'اكتب رقم واتساب من 10 إلى 15 رقمًا، مع رمز الدولة.';
       if (payload.phone && !/^\d{10,15}$/.test(payload.phone)) return 'رقم الاتصال الاختياري يجب أن يتكون من 10 إلى 15 رقمًا.';

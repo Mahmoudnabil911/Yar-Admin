@@ -9,6 +9,7 @@
  * - GET/POST/PATCH /api/v1/admin/room-seasons          (API 184-186)
  * - GET/POST/PATCH /api/v1/admin/room-availability     (API 187-189)
  * - GET/PATCH      /api/v1/admin/app-versions          (API 200-201)
+ * - GET/POST/PATCH /api/v1/admin/content               (API 108-110, legacy website pages)
  *
  * API 084-086 (/admin/pricing-rules) is intentionally NOT wired here: it is a
  * strict subset of commercial-rules (API 190-192, kind=markup) which the
@@ -26,7 +27,8 @@ export type AdminResourceKey =
   | 'promotions'
   | 'coupons'
   | 'room-seasons'
-  | 'room-availability';
+  | 'room-availability'
+  | 'content';
 
 export interface AdminResourceItem {
   id: number;

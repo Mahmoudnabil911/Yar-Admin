@@ -212,10 +212,20 @@ export default function ContentPage() {
     setDrawerOpen(true);
   };
 
-  const handleOpenEdit = (type, rec) => {
+  const handleOpenEdit = async (type, rec) => {
     setEditingType(type);
     setEditingRecord(rec || null);
     setDrawerOpen(true);
+    // API 097: refresh the record (draft included) so the editor never
+    // edits a stale list row; fall back to the row if the fetch fails.
+    if (hasAuth && rec?.id) {
+      try {
+        const fresh = await appContentApi.getContent(rec.id);
+        if (fresh?.id) setEditingRecord(fresh);
+      } catch {
+        // Keep the list row already shown in the drawer.
+      }
+    }
   };
 
   const validatePublishFields = (kindType, p) => {

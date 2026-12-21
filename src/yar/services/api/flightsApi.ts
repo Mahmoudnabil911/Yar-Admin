@@ -1,6 +1,7 @@
 /**
  * YAR Odoo 18 Flight / PartoCRS API client
  * Endpoints:
+ * - GET  /api/v1/health                      (API 001 | صحة النظام)
  * - GET  /api/v1/flights/status              (API 127 | حالة ربط الطيران)
  * - GET  /api/v1/app/airports                (API 018 | بحث المطارات)
  * - POST /api/v1/flights/<op>                (APIs 128-150 | عمليات الطيران)
@@ -62,7 +63,24 @@ async function parseEnvelope<T>(res: Response, fallbackMsg: string): Promise<T> 
   return parseApiResponse<T>(res, fallbackMsg);
 }
 
+export interface ServiceHealthData {
+  success?: boolean;
+  service?: string;
+  api_version?: string;
+  status?: string;
+}
+
 export const flightsApi = {
+  /**
+   * API 001 | Service health | صحة النظام
+   * GET /api/v1/health — public, no JWT, plain (non-envelope) response.
+   */
+  async getServiceHealth(): Promise<ServiceHealthData> {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/health`, { method: 'GET' });
+    if (!res.ok) throw new Error('تعذر التحقق من صحة النظام.');
+    return (await res.json()) as ServiceHealthData;
+  },
+
   /**
    * API 127 | PartoCRS flight availability status | حالة ربط الطيران
    * GET /api/v1/flights/status

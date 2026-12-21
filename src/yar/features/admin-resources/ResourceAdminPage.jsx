@@ -18,7 +18,7 @@ function initialForm(config, item) {
     if (field.type === 'checkbox') {
       form[field.key] = item ? Boolean(item[field.key]) : Boolean(field.defaultValue);
     } else {
-      form[field.key] = item ? String(clean(item[field.key])) : '';
+      form[field.key] = item ? String(clean(item[field.key])) : String(field.defaultValue || '');
     }
   }
   return form;
@@ -41,6 +41,7 @@ export default function ResourceAdminPage({ config }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(() => initialForm(config, null));
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
 
@@ -112,6 +113,7 @@ export default function ResourceAdminPage({ config }) {
     setEditing(null);
     setForm(initialForm(config, null));
     setFormError('');
+    setFieldErrors({});
     setDrawerOpen(true);
   };
 
@@ -119,11 +121,13 @@ export default function ResourceAdminPage({ config }) {
     setEditing(item);
     setForm(initialForm(config, item));
     setFormError('');
+    setFieldErrors({});
     setDrawerOpen(true);
   };
 
   const buildPayload = () => {
     const payload = {};
+    const errors = {};
     for (const field of config.fields) {
       const raw = form[field.key];
       if (field.type === 'checkbox') {
@@ -133,20 +137,28 @@ export default function ResourceAdminPage({ config }) {
       const value = String(raw ?? '').trim();
       if (!value) {
         if (field.required) {
-          return { error: `${t('الحقل مطلوب:', 'Required field:')} ${t(field.label.ar, field.label.en)}` };
+          errors[field.key] = t('هذا الحقل مطلوب.', 'This field is required.');
         }
         continue; // optional and empty: omit instead of inventing a value
       }
       if (field.type === 'number' || field.type === 'integer' || field.type === 'ref') {
         const num = Number(value);
         if (!Number.isFinite(num) || (field.type !== 'number' && !Number.isInteger(num))) {
-          return { error: `${t('قيمة رقمية غير صحيحة في حقل:', 'Invalid numeric value in field:')} ${t(field.label.ar, field.label.en)}` };
+          errors[field.key] = t('أدخل قيمة رقمية صحيحة.', 'Enter a valid numeric value.');
+          continue;
         }
         payload[field.key] = num;
       } else {
         payload[field.key] = value;
       }
     }
+    if (config.resource === 'content' && payload.slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(payload.slug)) {
+      errors.slug = t(
+        'اكتب رابطًا قصيرًا بحروف إنجليزية صغيرة وأرقام وشرطات فقط، من غير نقاط أو مسافات أو دومين. مثال: about-us',
+        'Enter a short slug with lowercase English letters, numbers and hyphens only; no dots, spaces or domain. Example: about-us'
+      );
+    }
+    if (Object.keys(errors).length) return { fieldErrors: errors };
     if (payload.date_from && payload.date_to && payload.date_from > payload.date_to) {
       return { error: t('تاريخ البداية بعد تاريخ النهاية؛ راجع الفترة.', 'The start date is after the end date; check the period.') };
     }
@@ -203,11 +215,17 @@ export default function ResourceAdminPage({ config }) {
 
   const handleSave = async event => {
     event.preventDefault();
-    const { payload, error } = buildPayload();
+    const { payload, error, fieldErrors: errors } = buildPayload();
+    if (errors) {
+      setFieldErrors(errors);
+      setFormError('');
+      return;
+    }
     if (error) {
       setFormError(error);
       return;
     }
+    setFieldErrors({});
     setSaving(true);
     setFormError('');
     try {
@@ -226,12 +244,13 @@ export default function ResourceAdminPage({ config }) {
     }
   };
 
+  const toggleField = config.toggleField || 'active';
   const handleToggleActive = async item => {
-    const next = !item.active;
+    const next = !item[toggleField];
     setTogglingId(item.id);
     try {
-      await adminResourcesApi.update(config.resource, item.id, { active: next });
-      setItems(prev => prev.map(row => (row.id === item.id ? { ...row, active: next } : row)));
+      await adminResourcesApi.update(config.resource, item.id, { [toggleField]: next });
+      setItems(prev => prev.map(row => (row.id === item.id ? { ...row, [toggleField]: next } : row)));
       showToast(next
         ? { ar: 'فُعّل السجل على الخادم.', en: 'Record activated on the server.' }
         : { ar: 'أُوقف السجل على الخادم.', en: 'Record deactivated on the server.' });
@@ -309,7 +328,13 @@ export default function ResourceAdminPage({ config }) {
         {field.required && <span className="required-mark" aria-hidden="true"> *</span>}
       </span>
     );
-    const set = value => setForm(prev => ({ ...prev, [field.key]: value }));
+    const set = value => {
+      setForm(prev => ({ ...prev, [field.key]: value }));
+      setFieldErrors(prev => ({ ...prev, [field.key]: '' }));
+    };
+    const fieldError = fieldErrors[field.key];
+    const hint = field.hint ? <small className="ops-note">{t(field.hint.ar, field.hint.en)}</small> : null;
+    const errorNode = fieldError ? <small className="ops-field-error" role="alert">{fieldError}</small> : null;
 
     if (field.type === 'checkbox') {
       return (
@@ -323,6 +348,7 @@ export default function ResourceAdminPage({ config }) {
             />
             {form[field.key] ? t('نعم', 'Yes') : t('لا', 'No')}
           </span>
+          {hint}{errorNode}
         </label>
       );
     }
@@ -336,6 +362,7 @@ export default function ResourceAdminPage({ config }) {
               <option key={option.value} value={option.value}>{t(option.label.ar, option.label.en)}</option>
             ))}
           </select>
+          {hint}{errorNode}
         </label>
       );
     }
@@ -366,6 +393,7 @@ export default function ResourceAdminPage({ config }) {
               </small>
             </>
           )}
+          {hint}{errorNode}
         </label>
       );
     }
@@ -373,7 +401,8 @@ export default function ResourceAdminPage({ config }) {
       return (
         <label key={field.key} className={`ops-field${field.wide ? ' wide' : ''}`}>
           {label}
-          <textarea value={form[field.key]} required={field.required} onChange={e => set(e.target.value)} />
+          <textarea value={form[field.key]} required={field.required} aria-invalid={Boolean(fieldError)} placeholder={field.placeholder || undefined} onChange={e => set(e.target.value)} />
+          {hint}{errorNode}
         </label>
       );
     }
@@ -385,8 +414,11 @@ export default function ResourceAdminPage({ config }) {
           step={field.type === 'integer' ? '1' : field.type === 'number' ? 'any' : undefined}
           value={form[field.key]}
           required={field.required}
+          aria-invalid={Boolean(fieldError)}
+          placeholder={field.placeholder || undefined}
           onChange={e => set(e.target.value)}
         />
+        {hint}{errorNode}
       </label>
     );
   };
@@ -479,7 +511,7 @@ export default function ResourceAdminPage({ config }) {
                           disabled={togglingId === item.id}
                           onClick={() => handleToggleActive(item)}
                         >
-                          {item.active ? t('إيقاف', 'Deactivate') : t('تفعيل', 'Activate')}
+                          {item[toggleField] ? t('إيقاف', 'Deactivate') : t('تفعيل', 'Activate')}
                         </button>
                         {config.usage && (
                           <button type="button" className="button secondary" onClick={() => openUsage(item)}>
@@ -528,7 +560,7 @@ export default function ResourceAdminPage({ config }) {
         eyebrow={t(config.title.ar, config.title.en)}
         title={editing ? t('تعديل سجل', 'Edit record') : t(config.addLabel.ar, config.addLabel.en)}
       >
-        <form className="ops-form-grid" onSubmit={handleSave}>
+        <form className="ops-form-grid" noValidate onSubmit={handleSave}>
           {config.fields.map(renderField)}
           {formError && <div className="ops-form-error wide" role="alert">{formError}</div>}
           <p className="ops-note wide">

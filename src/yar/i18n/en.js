@@ -3024,6 +3024,8 @@ export const EN = {
   'مواسم أسعار الغرف': 'Room rate seasons',
   'توافر الغرف': 'Room availability',
   'إصدارات التطبيق': 'App versions',
+  'صفحات الموقع': 'Website pages',
+  'صحة النظام': 'System health',
   // Coverage completion 2026-12-20: every remaining Arabic UI string.
   "بدون مورّد": "No supplier",
   "أساس السعر (price_basis)": "Price basis (price_basis)",

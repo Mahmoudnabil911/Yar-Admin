@@ -43,10 +43,14 @@ const CouponsPage = lazy(() => import('../features/admin-resources/AdminResource
 const RoomSeasonsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.RoomSeasonsPage })));
 const RoomAvailabilityPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.RoomAvailabilityPage })));
 const AppVersionsPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.AppVersionsPage })));
+// مؤجل مؤقتًا: صفحة «صفحات الموقع» مخفية حتى ربط الموقع العام بصفحات المحتوى؛ أعد تفعيل هذا السطر عند الربط.
+// const LegacyContentPage = lazy(() => import('../features/admin-resources/AdminResourcesPages').then(m => ({ default: m.LegacyContentPage })));
 
 export const ADMIN_RESOURCE_PAGES = [
   'airports', 'payment-instructions', 'promotions', 'coupons',
   'room-seasons', 'room-availability', 'app-versions',
+  // مؤجل مؤقتًا: صفحة «صفحات الموقع» مخفية حتى ربط الموقع العام بصفحات المحتوى؛ أعد تفعيل هذا السطر عند الربط.
+  // 'legacy-content',
 ];
 
 // Legacy query values that no longer have their own page.
@@ -275,6 +279,8 @@ function Dashboard({ session }) {
       case 'room-seasons': return <RoomSeasonsPage />;
       case 'room-availability': return <RoomAvailabilityPage />;
       case 'app-versions': return <AppVersionsPage />;
+      // مؤجل مؤقتًا: صفحة «صفحات الموقع» مخفية حتى ربط الموقع العام بصفحات المحتوى؛ أعد تفعيل هذا السطر عند الربط.
+      // case 'legacy-content': return <LegacyContentPage />;
       default:
         return <OverviewPage onOpenBooking={handleOpenBooking} onCreateBooking={() => setCreateBookingOpen(true)} onNavigate={handleNavigate} searchQuery={globalQuery} />;
     }

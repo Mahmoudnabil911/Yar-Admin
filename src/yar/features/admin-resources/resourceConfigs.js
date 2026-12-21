@@ -265,4 +265,47 @@ export const RESOURCE_CONFIGS = {
       activeColumn,
     ],
   },
+  content: {
+    resource: 'content',
+    title: { ar: 'صفحات الموقع', en: 'Website pages' },
+    eyebrow: { ar: 'إدارة المحتوى', en: 'Content management' },
+    description: {
+      ar: 'إدارة صفحات الموقع الثابتة ومحتواها المنشور باللغتين العربية والإنجليزية.',
+      en: 'Manage website pages and their published content in Arabic and English.',
+    },
+    addLabel: { ar: 'إضافة صفحة', en: 'Add page' },
+    emptyTitle: { ar: 'لا توجد صفحات موقع على الخادم', en: 'No website pages on the server' },
+    emptyText: {
+      ar: 'القائمة فارغة فعلًا من الخادم؛ نصوص الموقع الثابتة هي المعروضة حاليًا. أضف صفحة عند الحاجة.',
+      en: 'The server list is genuinely empty; the static website texts are what shows today. Add a page when needed.',
+    },
+    toggleField: 'published',
+    fields: [
+      { key: 'name', label: { ar: 'الاسم الداخلي', en: 'Internal name' }, type: 'text', required: true },
+      { key: 'slug', label: { ar: 'رابط الصفحة (slug)', en: 'Page slug' }, type: 'text', required: true, placeholder: 'about-us', hint: { ar: 'حروف إنجليزية صغيرة وأرقام وشرطات فقط، من غير نقاط أو مسافات أو دومين. مثال: about-us', en: 'Lowercase English letters, numbers and hyphens only; no dots, spaces or domain. Example: about-us' } },
+      {
+        key: 'language',
+        label: { ar: 'اللغة', en: 'Language' },
+        type: 'select',
+        required: true,
+        defaultValue: 'ar',
+        options: [
+          { value: 'ar', label: { ar: 'العربية', en: 'Arabic' } },
+          { value: 'en', label: { ar: 'الإنجليزية', en: 'English' } },
+        ],
+      },
+      { key: 'content_type', label: { ar: 'نوع المحتوى', en: 'Content type' }, type: 'text', required: true, placeholder: 'page', hint: { ar: 'اكتب page لصفحة موقع.', en: 'Enter page for a website page.' } },
+      { key: 'title', label: { ar: 'العنوان', en: 'Title' }, type: 'text', required: true },
+      { key: 'excerpt', label: { ar: 'مقتطف', en: 'Excerpt' }, type: 'textarea', wide: true },
+      { key: 'body_html', label: { ar: 'نص الصفحة (HTML)', en: 'Page body (HTML)' }, type: 'textarea', wide: true, required: true },
+      { key: 'published', label: { ar: 'منشورة', en: 'Published' }, type: 'checkbox' },
+    ],
+    columns: [
+      { key: 'name', label: { ar: 'الصفحة', en: 'Page' } },
+      { key: 'slug', label: { ar: 'الرابط', en: 'Slug' } },
+      { key: 'language', label: { ar: 'اللغة', en: 'Language' } },
+      { key: 'title', label: { ar: 'العنوان', en: 'Title' } },
+      publishedColumn,
+    ],
+  },
 };

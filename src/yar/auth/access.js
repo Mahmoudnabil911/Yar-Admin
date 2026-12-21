@@ -10,6 +10,8 @@ export const ALL_PAGES = [
   'pricing', 'content', 'staff', 'inbox',
   'airports', 'promotions', 'coupons', 'payment-instructions',
   'room-seasons', 'room-availability', 'app-versions',
+  // مؤجل مؤقتًا: صفحة «صفحات الموقع» مخفية حتى ربط الموقع العام بصفحات المحتوى؛ أعد تفعيل هذا السطر عند الربط.
+  // 'legacy-content',
 ];
 
 export const PAGE_ACCESS = {

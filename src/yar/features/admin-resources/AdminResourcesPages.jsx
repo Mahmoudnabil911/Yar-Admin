@@ -24,6 +24,10 @@ export function RoomSeasonsPage() {
   return <ResourceAdminPage config={RESOURCE_CONFIGS['room-seasons']} />;
 }
 
+export function LegacyContentPage() {
+  return <ResourceAdminPage config={RESOURCE_CONFIGS.content} />;
+}
+
 export function RoomAvailabilityPage() {
   return <ResourceAdminPage config={RESOURCE_CONFIGS['room-availability']} />;
 }

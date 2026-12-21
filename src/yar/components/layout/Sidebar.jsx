@@ -32,6 +32,8 @@ const servicesNav = [
 const systemNav = [
   { key: 'pricing', label: 'الأسعار والخصومات', icon: 'tag' },
   { key: 'content', label: 'محتوى التطبيق', icon: 'layers' },
+  // مؤجل مؤقتًا: صفحة «صفحات الموقع» مخفية حتى ربط الموقع العام بصفحات المحتوى؛ أعد تفعيل هذا السطر عند الربط.
+  // { key: 'legacy-content', label: 'صفحات الموقع', icon: 'layers' },
   { key: 'payment-instructions', label: 'تعليمات الدفع', icon: 'wallet' },
   { key: 'room-seasons', label: 'مواسم أسعار الغرف', icon: 'chart' },
   { key: 'room-availability', label: 'توافر الغرف', icon: 'hotel' },

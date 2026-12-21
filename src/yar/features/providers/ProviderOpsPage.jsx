@@ -44,6 +44,7 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange }) {
   const [providers, setProviders] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [flightStatus, setFlightStatus] = useState(null);
+  const [serviceHealth, setServiceHealth] = useState(null);
   const [loading, setLoading] = useState(hasAuth);
   const [loadError, setLoadError] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
@@ -63,14 +64,16 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange }) {
     setLoading(true);
     setLoadError('');
     try {
-      const [supRes, statusRes, bookRes] = await Promise.all([
+      const [supRes, statusRes, bookRes, healthRes] = await Promise.all([
         suppliersApi.listAdminSuppliers().catch(() => suppliersApi.getSuppliers()),
         flightsApi.getFlightStatus().catch(() => null),
         bookingsApi.listBookings({ limit: 200 }).catch(() => ({ items: [] })),
+        flightsApi.getServiceHealth().catch(() => null),
       ]);
       const supItems = Array.isArray(supRes?.items) ? supRes.items : [];
       setProviders(supItems.map(mapServerSupplier));
       setFlightStatus(statusRes);
+      setServiceHealth(healthRes);
       const bookItems = Array.isArray(bookRes?.items) ? bookRes.items : [];
       setBookings(bookItems.map((b) => ({
         id: b.id,
@@ -227,6 +230,10 @@ export function ProviderOpsPage({ searchQuery = '', onSearchChange }) {
         <div className="ops-stat">
           <span>غير متصل / معطّل</span>
           <strong style={{ color: counts.offline > 0 ? 'var(--c-924b42)' : 'inherit' }}>{counts.offline}</strong>
+        </div>
+        <div className="ops-stat">
+          <span>صحة النظام</span>
+          <strong>{serviceHealth?.status === 'ok' ? 'متاح' : 'غير متاح حاليًا'}</strong>
         </div>
         <div className="ops-stat">
           <span>حالة الطيران من الخادم</span>

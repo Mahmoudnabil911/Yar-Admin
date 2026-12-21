@@ -8,6 +8,7 @@ import { usersAdminApi } from '../../services/api/usersAdminApi';
 import { audienceApi } from '../../services/api/audienceApi';
 import UserDetailsDrawer from './UserDetailsDrawer';
 import { InsightsReportsPanel, InsightsDemandPanel } from './AudienceInsightsPanels';
+import BehaviorInsightsTab from '../behavior/BehaviorInsightsTab';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 
 const tabs = [
@@ -616,7 +617,7 @@ export default function AudiencePage() {
         {tab === 'reports' && <InsightsReportsPanel />}
 
         {/* TAB 4: الطلب والاهتمامات (Live Backend Demand API) */}
-        {tab === 'insights' && <InsightsDemandPanel />}
+        {tab === 'insights' && (<><InsightsDemandPanel /><BehaviorInsightsTab /></>)}
       </div>
 
       <UserDetailsDrawer
