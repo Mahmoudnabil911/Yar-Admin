@@ -18,7 +18,7 @@ const errors = {
  'Current password is incorrect.': 'كلمة المرور الحالية غير صحيحة.',
  'Passwords must match.': 'كلمتا المرور غير متطابقتين.',
  'Choose a different new password.': 'اختر كلمة مرور جديدة مختلفة.',
- 'Use at least 10 characters, including a letter and a number.': 'استخدم 10 أحرف على الأقل تتضمن حرفًا ورقمًا.',
+ 'Use at least 12 characters, including a letter and a number.': 'استخدم 12 حرفًا على الأقل تتضمن حرفًا ورقمًا.',
  'Username or email is already in use.': 'اسم المستخدم أو البريد مستخدم بالفعل.',
  'Enter a full name, a valid username and email.': 'أدخل الاسم واسم المستخدم والبريد الإلكتروني بشكل صحيح.',
  'Cannot deactivate or demote the last active administrator.': 'لا يمكن إيقاف أو تغيير دور آخر مدير نظام نشط.',

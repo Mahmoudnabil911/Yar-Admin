@@ -43,15 +43,19 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
       setError('أدخل اسم الموظف.');
       return;
     }
-    if (!isEdit && !formData.phone.trim()) {
-      setError('أدخل رقم هاتف الموظف.');
+    if (!isEdit && !/^(\+201[0125]\d{8}|01[0125]\d{8}|\+9647\d{9}|07\d{9})$/.test(formData.phone.trim().replace(/[\s-]/g, ''))) {
+      setError('أدخل رقم هاتف عراقي أو مصري صحيح.');
+      return;
+    }
+    if (!isEdit && formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      setError('أدخل بريدًا إلكترونيًا صحيحًا.');
       return;
     }
     if (!isEdit) {
       try {
         passwordPolicy(formData.password);
       } catch {
-        setError('كلمة المرور يجب أن تكون 10 أحرف على الأقل وتتضمن حرفًا ورقمًا.');
+        setError('كلمة المرور يجب أن تكون 12 حرفًا على الأقل وتتضمن حرفًا ورقمًا.');
         return;
       }
     }
@@ -81,7 +85,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
       title={isEdit ? 'تعديل الموظف' : 'إضافة موظف'}
       badgeText="الموظفون والصلاحيات · الخادم"
     >
-      <form className="stf-form" onSubmit={handleSubmit}>
+      <form className="stf-form" noValidate onSubmit={handleSubmit}>
         {error && (
           <div className="stf-error" role="alert" tabIndex="-1">
             {error}
@@ -110,16 +114,16 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
             >
               {!['admin', 'booking_employee'].includes(formData.role) && (
                 <option value={formData.role}>
-                  {formData.role ? `دور حالي غير معروف (${formData.role})` : 'بدون دور محدد'}
+                  {formData.role ? 'دور حالي غير معروف' : 'بدون دور محدد'}
                 </option>
               )}
-              <option value="admin">مدير النظام (admin)</option>
-              <option value="booking_employee">موظف حجوزات (booking_employee)</option>
+              <option value="admin">مدير النظام</option>
+              <option value="booking_employee">موظف حجوزات</option>
             </select>
             {isEdit && <small className="stf-note">تغيير الدور غير متاح حاليًا من الخادم.</small>}
           </label>
 
-          <label className="stf-field">
+          {isEdit && (<label className="stf-field">
             الحالة
             <select
               value={formData.status}
@@ -129,7 +133,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
               <option value="active">نشط</option>
               <option value="inactive">موقوف</option>
             </select>
-          </label>
+          </label>)}
 
           {!isEdit && (
             <>
@@ -165,7 +169,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
                   value={formData.password}
                   onChange={e => setFormData({ ...formData, password: e.target.value })}
                 />
-                <small className="stf-note">12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. قد يطلب الخادم التحقق عبر OTP بعد الإنشاء.</small>
+                <small className="stf-note">12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. الحساب يبدأ غير مفعّل ويحتاج تحقق OTP عبر واتساب قبل تسجيل الدخول.</small>
               </label>
             </>
           )}

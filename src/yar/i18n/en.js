@@ -3895,4 +3895,8 @@ export const EN = {
   'شحن الرصيد USD': 'Top-ups USD',
   'خصومات الإصدار USD': 'Issuance debits USD',
   'الإرجاع USD': 'Returns USD',
+  'أدخل رقم هاتف عراقي أو مصري صحيح.': 'Enter a valid Iraqi or Egyptian phone number.',
+  'دور حالي غير معروف': 'Unknown current role',
+  'بدون دور محدد': 'No role specified',
+  '12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. الحساب يبدأ غير مفعّل ويحتاج تحقق OTP عبر واتساب قبل تسجيل الدخول.': 'At least 12 characters including letters and digits. The account starts inactive and needs WhatsApp OTP verification before sign-in.',
 };

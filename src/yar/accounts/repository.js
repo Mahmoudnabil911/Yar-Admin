@@ -32,8 +32,8 @@ const unavailable = detail => {
 };
 
 export function passwordPolicy(password) {
-  if (!password || password.length < 10 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
-    throw new Error('Use at least 10 characters, including a letter and a number.');
+  if (!password || password.length < 12 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
+    throw new Error('Use at least 12 characters, including a letter and a number.');
   }
 }
 
@@ -120,7 +120,7 @@ export async function login(identifier, password) {
   }
   const trimmed = String(identifier || '').trim();
   const isPhone = /^\+?[0-9\s()-]{7,}$/.test(trimmed);
-  const payload = isPhone ? { login: trimmed, phone: trimmed, password } : { login: trimmed, password };
+  const payload = isPhone ? { phone: trimmed, password } : { login: trimmed, password };
   const tokens = await authApi.login(payload);
   const account = tokens?.user ? syncUserSession(tokens.user) : null;
   if (!account) {
