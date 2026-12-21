@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { COUNTRIES, findCountry, filterCountries } from '@/yar/accounts/countries';
-import { localPhoneValue, normalizePhone, phoneDialCode } from '@/yar/accounts/phone';
+import { localPhoneValue, normalizePhone, normalizePhoneAuto, phoneDialCode } from '@/yar/accounts/phone';
 import { formatInternationalPhone, isVerificationRequiredError } from '@/yar/auth/LoginScreen';
 
 describe('Country code and flag registry', () => {
@@ -99,6 +99,19 @@ describe('Country code and flag registry', () => {
       expect(normalizePhone(shown, '+20')).toBe('+201014861696');
       expect(phoneDialCode('+201014861696')).toBe('+20');
       expect(phoneDialCode('1014861696')).toBeNull();
+    });
+  });
+
+  describe('normalizePhoneAuto shared by staff creation and OTP resend', () => {
+    it('produces one E.164 form from every accepted input shape', () => {
+      for (const input of ['1012345678', '01012345678', '0101 234 5678', '+201012345678', '201012345678', '00201012345678']) {
+        expect(normalizePhoneAuto(input)).toBe('+201012345678');
+      }
+      for (const input of ['7831400500', '07831400500', '+9647831400500', '9647831400500']) {
+        expect(normalizePhoneAuto(input)).toBe('+9647831400500');
+      }
+      expect(() => normalizePhoneAuto('101234567')).toThrow();
+      expect(() => normalizePhoneAuto('01312345678')).toThrow();
     });
   });
 

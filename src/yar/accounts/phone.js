@@ -62,6 +62,31 @@ export function normalizePhone(value, country = '+964') {
  }
  return phone;
 }
+/**
+ * Normalize without a selected country: E.164, bare dial code, local
+ * 01.../07.../09... and selector-local 1.../7.../9... input all produce
+ * the dial code exactly once. This is the single path shared by staff
+ * creation (API 093) and OTP request/verify (API 005/006), so the phone
+ * stored at creation and the phone sent on resend can never diverge.
+ */
+export function normalizePhoneAuto(value) {
+ const compact = String(value || '').trim()
+  .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+  .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+  .replace(/[\s().-]/g, '');
+ const international = compact.startsWith('00') ? '+' + compact.slice(2) : compact;
+ if (international.startsWith('+964')) return normalizePhone(international, '+964');
+ if (international.startsWith('+20')) return normalizePhone(international, '+20');
+ if (international.startsWith('+98')) return normalizePhone(international, '+98');
+ if (/^9647\d{9}$/.test(international)) return normalizePhone(international, '+964');
+ if (/^201[0125]\d{8}$/.test(international)) return normalizePhone(international, '+20');
+ if (/^989\d{9}$/.test(international)) return normalizePhone(international, '+98');
+ if (/^01[0125]\d{8}$/.test(international) || /^1[0125]\d{8}$/.test(international)) return normalizePhone(international, '+20');
+ if (/^07\d{9}$/.test(international) || /^7\d{9}$/.test(international)) return normalizePhone(international, '+964');
+ if (/^09\d{9}$/.test(international) || /^9\d{9}$/.test(international)) return normalizePhone(international, '+98');
+ throw phoneError('أدخل رقم هاتف مصري أو عراقي صحيحاً.', 'Enter a valid Egyptian or Iraqi mobile number.');
+}
+
 const SUPPORTED_DIAL_CODES = ['+964', '+98', '+20'];
 
 function asciiDigits(value) {

@@ -1,9 +1,12 @@
-import { usePrefs } from '../../i18n/prefs';
+import { usePrefs, useT } from '../../i18n/prefs';
+import { Eye, EyeOff } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { errorText } from '../../i18n/errorText';
 import React, { useState, useEffect } from 'react';
 import Drawer from '../../components/ui/Drawer';
 import { Icon } from '../../components/ui/Icon';
 import { passwordPolicy } from '../../accounts/repository';
+import { normalizePhoneAuto } from '../../accounts/phone';
 
 const emptyForm = {
   id: '',
@@ -17,6 +20,8 @@ const emptyForm = {
 
 export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
   const { lang } = usePrefs();
+  const t = useT();
+  const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState(emptyForm);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,6 +40,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
     } : emptyForm);
     setError('');
     setSaving(false);
+    setShowPassword(false);
   }, [staffMember, isOpen]);
 
   const handleSubmit = async (e) => {
@@ -43,9 +49,14 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
       setError('أدخل اسم الموظف.');
       return;
     }
-    if (!isEdit && !/^(\+201[0125]\d{8}|01[0125]\d{8}|\+9647\d{9}|07\d{9})$/.test(formData.phone.trim().replace(/[\s-]/g, ''))) {
-      setError('أدخل رقم هاتف عراقي أو مصري صحيح.');
-      return;
+    let normalizedPhone = '';
+    if (!isEdit) {
+      try {
+        normalizedPhone = normalizePhoneAuto(formData.phone);
+      } catch {
+        setError('أدخل رقم هاتف عراقي أو مصري صحيح.');
+        return;
+      }
     }
     if (!isEdit && formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
       setError('أدخل بريدًا إلكترونيًا صحيحًا.');
@@ -67,7 +78,7 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
         name: formData.name.trim(),
         role: formData.role,
         active: formData.status === 'active',
-        phone: formData.phone.trim(),
+        phone: normalizedPhone,
         email: formData.email.trim(),
         password: formData.password,
       });
@@ -160,15 +171,27 @@ export default function StaffModal({ isOpen, onClose, staffMember, onSave }) {
               </label>
               <label className="stf-field stf-wide">
                 <span>كلمة المرور<span className="required-mark">*</span></span>
-                <input
-                  required
-                  dir="ltr"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  value={formData.password}
-                  onChange={e => setFormData({ ...formData, password: e.target.value })}
-                />
+                <div className="account-password">
+                  <input
+                    required
+                    dir="ltr"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={12}
+                    value={formData.password}
+                    onChange={e => setFormData({ ...formData, password: e.target.value })}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    type="button"
+                    aria-label={showPassword ? t('إخفاء كلمة المرور', 'Hide Password') : t('إظهار كلمة المرور', 'Show Password')}
+                    title={showPassword ? t('إخفاء كلمة المرور', 'Hide Password') : t('إظهار كلمة المرور', 'Show Password')}
+                    onClick={() => setShowPassword(v => !v)}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </Button>
+                </div>
                 <small className="stf-note">12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. الحساب يبدأ غير مفعّل ويحتاج تحقق OTP عبر واتساب قبل تسجيل الدخول.</small>
               </label>
             </>

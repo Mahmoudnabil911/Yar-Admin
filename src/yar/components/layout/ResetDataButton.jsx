@@ -4,6 +4,8 @@ import { useT, usePrefs } from '../../i18n/prefs';
 import { errorText } from '../../i18n/errorText';
 import { systemResetApi, RESET_CONFIRMATION_PHRASE } from '../../services/api/systemResetApi';
 import { logout } from '../../accounts/repository';
+import { useSession } from '../../auth/useSession';
+import { roleCan } from '../../auth/access';
 import {
   RESET_LOGIN_NOTICE_KEY,
   RESET_POLL_INTERVAL_MS,
@@ -112,6 +114,8 @@ const S = {
 
 export function ResetDataButton() {
   const t = useT(); const { lang } = usePrefs();
+  const session = useSession();
+  const isAdmin = roleCan(session?.mustChangePassword ? null : session?.role, 'system.reset');
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState('idle'); // idle|preview|confirm|queued
   const [preview, setPreview] = useState(null);
@@ -163,6 +167,7 @@ export function ResetDataButton() {
   };
 
   const loadPreview = async () => {
+    if (!isAdmin) return;
     setBusy(true); setError('');
     try {
       const data = await systemResetApi.preview();
@@ -242,6 +247,7 @@ export function ResetDataButton() {
   }, [goToLogin, stopPolling]);
 
   const execute = async () => {
+    if (!isAdmin) return;
     if (phrase !== RESET_CONFIRMATION_PHRASE || !password || !preview?.confirmation_token) return;
     setBusy(true); setError('');
     try {
@@ -414,6 +420,9 @@ export function ResetDataButton() {
       </div>
     );
   };
+
+  // Main admin only (API 213-215): employees never see the button or modal.
+  if (!isAdmin) return null;
 
   return (
     <>

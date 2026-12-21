@@ -1,4 +1,5 @@
 export function normalizePhone(value:unknown,country?:string):string;
+export function normalizePhoneAuto(value:unknown):string;
 export function phoneDialCode(value:unknown):string|null;
 export function localPhoneValue(value:unknown,country?:string):string;
 export function iraqiPhone(value:unknown):string;

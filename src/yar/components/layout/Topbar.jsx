@@ -145,7 +145,7 @@ export function Topbar({
           )}
         </button>
 
-        <ResetDataButton />
+        {can('system.reset') && <ResetDataButton />}
         <ExchangeRateChip />
         <NotificationBell onNavigate={onNavigate} onOpenBooking={onOpenBooking} />
         <div className="top-divider"></div>

@@ -5,6 +5,8 @@
 import { ApiAuthError, parseApiResponse, normalizeFetchError } from './apiError';
 // @ts-expect-error -- plain JS module from the YAR app
 import { currentLang } from '../../i18n/prefs.js';
+// @ts-expect-error -- plain JS module from the YAR app
+import { normalizePhoneAuto } from '../../accounts/phone.js';
 
 /** Tell the backend which UI language is active (single-language replies
  *  are then shown as-is; see i18n/errorText.js). Caller headers win. */
@@ -487,6 +489,8 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        * POST /api/v1/auth/otp/request
        */
       async requestOtp(phone: string): Promise<boolean> {
+        // API 005 contract: E.164 (+201.../+9647...), dial code exactly once.
+        phone = normalizePhoneAuto(phone);
         const baseUrl = getApiBaseUrl();
         const res = await fetchPublic(`${baseUrl}/api/v1/auth/otp/request`, {
           method: 'POST',
@@ -502,13 +506,22 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        * POST /api/v1/auth/otp/verify
        */
       async verifyOtp(phone: string, code: string): Promise<boolean> {
+        phone = normalizePhoneAuto(phone);
         const baseUrl = getApiBaseUrl();
         const res = await fetchPublic(`${baseUrl}/api/v1/auth/otp/verify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone, code }),
         });
-        await handleResponse<GenericDataResponse | null>(res);
+        const data = await handleResponse<{ verified?: boolean } | null>(res);
+        if (data?.verified === false) {
+          throw new ApiAuthError(
+            'رمز التحقق غير صحيح أو منتهي.',
+            'Invalid or expired OTP',
+            'invalid_otp',
+            400
+          );
+        }
         return true;
       },
 
@@ -517,6 +530,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        * POST /api/v1/auth/password/request
        */
       async requestPasswordReset(phone: string): Promise<boolean> {
+        phone = normalizePhoneAuto(phone);
         const baseUrl = getApiBaseUrl();
         const res = await fetchPublic(`${baseUrl}/api/v1/auth/password/request`, {
           method: 'POST',
@@ -532,6 +546,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
        * POST /api/v1/auth/password/confirm
        */
       async confirmPasswordReset(phone: string, code: string, newPassword: string): Promise<boolean> {
+        phone = normalizePhoneAuto(phone);
         const baseUrl = getApiBaseUrl();
         const res = await fetchPublic(`${baseUrl}/api/v1/auth/password/confirm`, {
           method: 'POST',

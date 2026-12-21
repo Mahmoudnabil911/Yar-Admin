@@ -3,7 +3,7 @@ import YarLogo from '@/components/YarLogo';
 import { Button } from '@/components/ui/button';
 import { Eye, EyeOff, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { auth } from './access';
-import { Field } from '../accounts/AccountUI';
+import { Field, PasswordField } from '../accounts/AccountUI';
 import { useT } from '../i18n/prefs';
 import { errorText } from '../i18n/errorText';
 import { usePrefs } from '../i18n/prefs';
@@ -21,6 +21,23 @@ export function formatInternationalPhone(countryCode, input) {
 export function isVerificationRequiredError(err) {
   const text = `${err?.code || ''} ${err?.ar || ''} ${err?.en || ''} ${err?.message || ''}`.toLowerCase();
   return err?.status === 403 || /verification_required|phone_not_verified|not_verified|account_inactive|phone not verified|not verified|unverified|غير مفع|لم يتم التحقق|تحقق.*واتساب|whatsapp verification/.test(text);
+}
+
+/**
+ * Activation and automatic sign-in are separate backend steps (API 006 then
+ * API 004). A sign-in failure after a successful OTP verification must not
+ * be reported as an activation failure: the account is already active and
+ * the OTP has been consumed, so the caller routes the user to sign-in.
+ */
+export async function runActivationFlow({ phone, code, password, verifyOtp, signIn }) {
+  await verifyOtp(phone, code);
+  if (!password) return { status: 'activated' };
+  try {
+    await signIn(phone, password);
+    return { status: 'signed-in' };
+  } catch (error) {
+    return { status: 'login-failed', error };
+  }
 }
 
 export default function LoginScreen({ initialMode }) {
@@ -162,9 +179,9 @@ export default function LoginScreen({ initialMode }) {
       setIdentifier(localPhoneValue(phone, countryCode));
       await authApi.requestOtp(phone);
       setResendIn(60);
-      setStatusMsg(t('إذا كان الحساب بانتظار التحقق، فسيصلك رمز جديد عبر واتساب.', 'If the account is awaiting verification, a new WhatsApp code will be sent.'));
+      setStatusMsg(t('إذا كان الحساب بانتظار التحقق، فسيصلك رمز جديد عبر واتساب. وإذا كنت فعّلت الحساب من قبل فلن يصلك رمز جديد؛ ارجع وسجّل الدخول، أو استخدم نسيت كلمة المرور.', 'If the account is awaiting verification, a new WhatsApp code will be sent. If you already activated the account, no new code will arrive; go back and sign in, or use Forgot password.'));
     } catch (err) {
-      setError(errorText(err, lang));
+      setError(`${t('تعذر إرسال رمز التحقق.', 'Could not send the verification code.')} ${errorText(err, lang)}`);
     } finally {
       setBusy(false);
     }
@@ -178,22 +195,45 @@ export default function LoginScreen({ initialMode }) {
       setError(t('أدخل رمز التحقق المكوّن من 6 أرقام.', 'Enter the 6-digit verification code.'));
       return;
     }
+    let phone;
+    try {
+      phone = phoneForOtp();
+    } catch (err) {
+      setError(errorText(err, lang));
+      return;
+    }
     setBusy(true);
     try {
-      const phone = phoneForOtp();
       setIdentifier(localPhoneValue(phone, countryCode));
-      await authApi.verifyOtp(phone, otpCode.trim());
+      const result = await runActivationFlow({
+        phone,
+        code: otpCode.trim(),
+        password,
+        verifyOtp: (phoneNumber, code) => authApi.verifyOtp(phoneNumber, code),
+        signIn: (phoneNumber, passwordValue) => auth.signIn(phoneNumber, passwordValue),
+      });
       setOtpCode('');
-      if (password) {
-        await auth.signIn(phone, password);
+      if (result.status === 'signed-in') {
         setPassword('');
         window.location.replace('/dashboard');
         return;
       }
       setMode('login');
+      setIdentifier(phone);
+      setPassword('');
+      if (result.status === 'login-failed') {
+        setStatusMsg(t(
+          'تم تفعيل الحساب بنجاح، لكن تعذر تسجيل الدخول التلقائي. أدخل كلمة المرور الصحيحة لتسجيل الدخول.',
+          'Account activated successfully, but automatic sign-in failed. Enter the correct password to sign in.',
+        ));
+        setError(errorText(result.error, lang));
+        return;
+      }
       setStatusMsg(t('تم تفعيل الحساب بنجاح. سجّل الدخول الآن.', 'Account activated successfully. Sign in now.'));
     } catch (err) {
-      setError(errorText(err, lang));
+      // Only API 006 (or phone normalization above) can reach this branch;
+      // label it as an activation failure, never as a sign-in failure.
+      setError(`${t('تعذر تفعيل الحساب.', 'Could not activate the account.')} ${errorText(err, lang)}`);
     } finally {
       setBusy(false);
     }
@@ -375,20 +415,12 @@ export default function LoginScreen({ initialMode }) {
             onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             required
           />
-          {!password && (
-            <div className="account-password">
-              <Field
-                label={t('كلمة المرور', 'Password')}
-                type={show ? 'text' : 'password'}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <Button variant="ghost" size="icon" type="button" aria-label={show ? t('إخفاء كلمة المرور', 'Hide Password') : t('إظهار كلمة المرور', 'Show Password')} onClick={() => setShow(!show)}>
-                {show ? <EyeOff /> : <Eye />}
-              </Button>
-            </div>
-          )}
+          <PasswordField
+            label={t('كلمة المرور (اختياري لتسجيل الدخول التلقائي)', 'Password (optional for automatic sign-in)')}
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
           <Button disabled={busy} type="submit">
             {busy ? t('جاري المعالجة…', 'Processing…') : t('تفعيل الحساب وتسجيل الدخول', 'Activate Account and Sign In')}
             <ArrowUpRight />
@@ -429,17 +461,15 @@ export default function LoginScreen({ initialMode }) {
             onChange={(e) => setOtpCode(e.target.value)}
             required
           />
-          <Field
+          <PasswordField
             label={t('كلمة المرور الجديدة', 'New Password')}
-            type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-          <Field
+          <PasswordField
             label={t('تأكيد كلمة المرور الجديدة', 'Confirm New Password')}
-            type="password"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

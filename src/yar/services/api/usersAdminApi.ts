@@ -9,6 +9,8 @@
  */
 
 import { getApiBaseUrl, fetchWithAuth, ApiAuthError, parseApiResponse } from './authApi';
+// @ts-expect-error -- plain JS module from the YAR app
+import { normalizePhoneAuto } from '../../accounts/phone.js';
 
 export interface BackendAdminUser {
   id: number;
@@ -88,7 +90,9 @@ export const usersAdminApi = {
     const body: Record<string, unknown> = {
       role: payload.role,
       name: String(payload.name || '').trim(),
-      phone: String(payload.phone || '').trim(),
+      // Same E.164 normalization as OTP request (API 005): local 01.../07...
+      // input is stored/sent as +201.../+9647... with the code exactly once.
+      phone: normalizePhoneAuto(payload.phone),
       password: payload.password,
     };
     const email = String(payload.email || '').trim();

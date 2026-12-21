@@ -265,7 +265,19 @@ html.dark .login-user .avatar { background: #2b4a3d; color: #efe4d2; }
 .confirm-dialog h2 { font-size: 17px; margin: 0 0 8px; }
 .confirm-dialog p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
 .confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.button.danger { background: var(--danger); color: #fff; border: 0; }
+/* Destructive actions: vivid red like the delete-all-data button, never muted/disabled-looking. */
+.button.danger {
+  background: #c62828; color: #fff; border: 0; font-weight: 700; cursor: pointer;
+  box-shadow: 0 2px 10px rgba(198, 40, 40, .35);
+  transition: background .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.button.danger:hover:not(:disabled) { background: #a51f1f; box-shadow: 0 4px 14px rgba(165, 31, 31, .4); }
+.button.danger:active:not(:disabled) { background: #8e1b1b; }
+.button.danger:disabled { background: #c62828; opacity: .45; cursor: not-allowed; box-shadow: none; }
+html.dark .button.danger { background: #d32f2f; box-shadow: 0 2px 10px rgba(211, 47, 47, .4); }
+html.dark .button.danger:hover:not(:disabled) { background: #b71c1c; }
+html.dark .button.danger:active:not(:disabled) { background: #9a1616; }
+html.dark .button.danger:disabled { background: #d32f2f; }
 
 /* ---------- Management KPIs (admin) ---------- */
 .mgmt-kpis { padding: 16px 18px; margin-bottom: 18px; }

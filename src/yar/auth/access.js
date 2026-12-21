@@ -51,6 +51,7 @@ export const ACTIONS = {
   'fx.manage': ['admin'],
   'content.manage': ['admin'],
   'data.transfer': ['admin'],
+  'system.reset': ['admin'],
 };
 
 /** Map a stored staff record (with legacy roles) to an app role, or null when it needs admin review. */

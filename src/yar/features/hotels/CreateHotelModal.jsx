@@ -6,6 +6,8 @@ import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
 import { normalizeHotelTime } from '../../services/hotelTime';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
+import { GalleryThumbs } from './GalleryThumbs';
 
 // Every Admin_hotels field the collection documents (API 070/071), except
 // facilities/gallery_details whose object shape is not documented — those
@@ -52,6 +54,7 @@ export function CreateHotelModal({
 }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const confirm = useConfirm();
   const { lang } = usePrefs();
 
   const isEditing = Boolean(hotelToEdit && hotelToEdit.id);
@@ -68,6 +71,8 @@ export function CreateHotelModal({
   const [active, setActive] = useState(true);
 
   const [mediaUploading, setMediaUploading] = useState(false);
+  const [galleryPhotos, setGalleryPhotos] = useState([]);
+  const [deletingPhoto, setDeletingPhoto] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -92,6 +97,11 @@ export function CreateHotelModal({
       setCheckOutTime(normalizeHotelTime(hotelToEdit.check_out_time));
       setPublished(hotelToEdit.published === true);
       setActive(hotelToEdit.active !== false);
+      setGalleryPhotos(
+        Array.isArray(hotelToEdit.gallery)
+          ? hotelToEdit.gallery.filter(src => typeof src === 'string' && src.trim())
+          : [],
+      );
     } else {
       setName('');
       setFields({});
@@ -101,27 +111,69 @@ export function CreateHotelModal({
       setCheckOutTime('');
       setPublished(false);
       setActive(true);
+      setGalleryPhotos([]);
     }
     setErrorMsg('');
   }, [hotelToEdit, isModalOpen]);
 
   if (!isModalOpen) return null;
 
-  // API 161: attach a photo/video to an existing hotel.
+  // API 161: attach photos/video to an existing hotel (one request per file).
   const handleMediaUpload = async e => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file || !isEditing) return;
+    if (!files.length || !isEditing) return;
     setMediaUploading(true);
     setErrorMsg('');
     try {
-      await catalogAdminApi.uploadHotelMedia(hotelToEdit.id, file, file.name);
+      const uploadedUrls = [];
+      for (const file of files) {
+        const uploaded = await catalogAdminApi.uploadHotelMedia(hotelToEdit.id, file, file.name);
+        // MediaFilePayload.url is the stable gallery link; video replaces
+        // video_url instead, so only images join the thumbnails.
+        if (uploaded?.url && uploaded.kind !== 'video') uploadedUrls.push(uploaded.url);
+      }
+      const nextGallery = [...new Set([...galleryPhotos, ...uploadedUrls])];
+      if (uploadedUrls.length) {
+        setGalleryPhotos(nextGallery);
+        setFields(prev => ({ ...prev, gallery: nextGallery.join('\n') }));
+      }
       toast({ ar: 'رُفعت وسائط الفندق إلى الخادم.', en: 'Hotel media uploaded to the server.' });
-      await onSaved?.(hotelToEdit);
+      await onSaved?.({ ...hotelToEdit, gallery: nextGallery });
     } catch (err) {
       setErrorMsg(errorText(err, lang, 'تعذر رفع وسائط الفندق.'));
     } finally {
       setMediaUploading(false);
+    }
+  };
+
+  // No DELETE media endpoint exists in the collection; a photo is removed
+  // by PATCHing the hotel (API 071) with its documented `gallery` list
+  // minus that photo. The file itself stays in the media library.
+  const handleDeleteHotelPhoto = async src => {
+    const ok = await confirm({
+      title: { ar: 'حذف صورة الفندق', en: 'Delete hotel photo' },
+      message: {
+        ar: 'ستُزال هذه الصورة من صور الفندق، وتقدر ترفع صورة جديدة مكانها بعد الحذف.',
+        en: 'This photo will be removed from the hotel photos. You can upload a new one in its place afterwards.',
+      },
+      confirmLabel: { ar: 'حذف الصورة', en: 'Delete photo' },
+      danger: true,
+    });
+    if (!ok) return;
+    const nextGallery = galleryPhotos.filter(photo => photo !== src);
+    setDeletingPhoto(src);
+    setErrorMsg('');
+    try {
+      await catalogAdminApi.updateHotel(hotelToEdit.id, { gallery: nextGallery });
+      setGalleryPhotos(nextGallery);
+      setFields(prev => ({ ...prev, gallery: nextGallery.join('\n') }));
+      toast({ ar: 'حُذفت صورة الفندق.', en: 'Hotel photo deleted.' });
+      await onSaved?.({ ...hotelToEdit, gallery: nextGallery });
+    } catch (err) {
+      setErrorMsg(errorText(err, lang, 'تعذر حذف صورة الفندق.'));
+    } finally {
+      setDeletingPhoto('');
     }
   };
 
@@ -229,16 +281,26 @@ export function CreateHotelModal({
         )}
 
         {isEditing && (
-          <label className="ops-field wide" style={{ marginBottom: 12 }}>
-            <span>رفع صورة أو فيديو للفندق</span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-              disabled={mediaUploading}
-              onChange={handleMediaUpload}
-            />
+          <div className="ops-field wide" style={{ marginBottom: 12 }}>
+            <label style={{ display: 'grid', gap: 6 }}>
+              <span>رفع صورة أو فيديو للفندق</span>
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                disabled={mediaUploading}
+                onChange={handleMediaUpload}
+              />
+            </label>
             {mediaUploading && <small>جاري الرفع...</small>}
-          </label>
+            <small>دي صورة كارت الفندق في التطبيق؛ صور الغرف تُرفع من إدارة الغرف وتظهر في التفاصيل.</small>
+            <GalleryThumbs
+              photos={galleryPhotos}
+              altBase={hotelToEdit.name}
+              deletingSrc={deletingPhoto}
+              onDelete={handleDeleteHotelPhoto}
+            />
+          </div>
         )}
         <form className="ops-form-grid" onSubmit={handleSubmit} noValidate>
           <label className="ops-field wide">

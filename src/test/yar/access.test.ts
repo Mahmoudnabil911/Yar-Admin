@@ -26,7 +26,7 @@ describe("role & page access", () => {
     }
   });
   it("employee may not refund, top up or return supplier credit", () => {
-    for (const a of ["payment.refund", "supplier.topup", "supplier.return", "staff.manage", "overview.management_kpis", "inquiry.sensitive"]) {
+    for (const a of ["payment.refund", "supplier.topup", "system.reset", "supplier.return", "staff.manage", "overview.management_kpis", "inquiry.sensitive"]) {
       expect(roleCan("booking_employee", a)).toBe(false);
       expect(roleCan("admin", a)).toBe(true);
     }

@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { usePrefs } from '../../i18n/prefs';
+import { usePrefs, useT } from '../../i18n/prefs';
+import { CalendarRange } from 'lucide-react';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
+import { GalleryThumbs } from './GalleryThumbs';
 import { errorText } from '../../i18n/errorText';
 import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
@@ -80,6 +83,24 @@ const PRICE_BASIS_LABELS = {
   per_person_night: 'للشخص / ليلة',
   per_room_stay: 'للغرفة / إقامة كاملة',
 };
+const MEAL_PLAN_LABELS_EN = {
+  ro: 'Room only (RO)',
+  bb: 'Bed & breakfast (BB)',
+  hb: 'Half board (HB)',
+  fb: 'Full board (FB)',
+  ai: 'All inclusive (AI)',
+};
+const REFUNDABILITY_LABELS_EN = {
+  refundable: 'Refundable',
+  non_refundable: 'Non-refundable',
+  conditional: 'Conditional refund',
+  unknown: 'Unknown',
+};
+const PRICE_BASIS_LABELS_EN = {
+  per_room_night: 'Per room / night',
+  per_person_night: 'Per person / night',
+  per_room_stay: 'Per room / full stay',
+};
 
 const emptyRoomForm = () => ({
   name: '', occupancy: '', units_total: '', text: {}, numbers: {}, booleans: {},
@@ -106,7 +127,10 @@ export function ManageRoomsModal({
 }) {
   const isModalOpen = open !== undefined ? Boolean(open) : Boolean(isOpen);
   const toast = useToast();
+  const confirm = useConfirm();
+  const t = useT();
   const { lang } = usePrefs();
+  const [deletingPhoto, setDeletingPhoto] = useState('');
 
   const [rooms, setRooms] = useState([]);
   const [rates, setRates] = useState([]);
@@ -347,18 +371,48 @@ export function ManageRoomsModal({
     }
   };
 
-  // API 162: attach a photo/video to a room.
+  // API 162: attach photos to a room (one request per file).
   const handleRoomMediaUpload = async (room, e) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (!files.length) return;
     try {
-      await catalogAdminApi.uploadRoomMedia(room.id, file, file.name);
+      for (const file of files) {
+        await catalogAdminApi.uploadRoomMedia(room.id, file, file.name);
+      }
       toast({ ar: `رُفعت وسائط ${room.name} إلى الخادم.`, en: `${room.name} media uploaded to the server.` });
       await loadData();
       onUpdated?.();
     } catch (err) {
       setErrorMsg(errorText(err, lang, 'تعذر رفع وسائط الغرفة.'));
+    }
+  };
+
+  // No DELETE media endpoint exists in the collection; a photo is removed
+  // by PATCHing the room (API 074) with its documented `gallery` list
+  // minus that photo. The file itself stays in the media library.
+  const handleDeleteRoomPhoto = async (room, photos, src) => {
+    const ok = await confirm({
+      title: { ar: 'حذف صورة الغرفة', en: 'Delete room photo' },
+      message: {
+        ar: 'ستُزال هذه الصورة من صور الغرفة، وتقدر ترفع صورة جديدة مكانها بعد الحذف.',
+        en: 'This photo will be removed from the room photos. You can upload a new one in its place afterwards.',
+      },
+      confirmLabel: { ar: 'حذف الصورة', en: 'Delete photo' },
+      danger: true,
+    });
+    if (!ok) return;
+    setDeletingPhoto(src);
+    setErrorMsg('');
+    try {
+      await catalogAdminApi.updateRoom(room.id, { gallery: photos.filter(photo => photo !== src) });
+      toast({ ar: 'حُذفت صورة الغرفة.', en: 'Room photo deleted.' });
+      await loadData();
+      onUpdated?.();
+    } catch (err) {
+      setErrorMsg(errorText(err, lang, 'تعذر حذف صورة الغرفة.'));
+    } finally {
+      setDeletingPhoto('');
     }
   };
 
@@ -738,7 +792,8 @@ export function ManageRoomsModal({
                         رفع صورة
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp"
                           style={{ display: 'none' }}
                           onChange={e => handleRoomMediaUpload(room, e)}
                         />
@@ -746,98 +801,146 @@ export function ManageRoomsModal({
                     </div>
                   </div>
 
+                  {(() => {
+                    const roomPhotos = [...new Set(
+                      [room.gallery, room.images, room.photos]
+                        .flatMap(list => (Array.isArray(list) ? list : []))
+                        .filter(src => typeof src === 'string' && src.trim()),
+                    )];
+                    return (
+                      <GalleryThumbs
+                        photos={roomPhotos}
+                        altBase={room.name}
+                        deletingSrc={deletingPhoto}
+                        onDelete={src => handleDeleteRoomPhoto(room, roomPhotos, src)}
+                      />
+                    );
+                  })()}
+                  <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+                    صورة الغرفة تظهر في تفاصيل الفندق بالتطبيق؛ صورة كارت الفندق تُرفع من تعديل الفندق نفسه.
+                  </p>
+
                   {isRateFormOpen && renderRateForm(room)}
 
-                  <div>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
-                      خطط الأسعار والتوافر ({roomRates.length}):
-                    </span>
+                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>
+                        {t('خطط الأسعار والتوافر', 'Rate plans & availability')}
+                      </span>
+                      <span style={{ fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: 'var(--panel-alt, rgba(0,0,0,0.06))', border: '1px solid var(--border)', color: 'var(--muted)' }}>
+                        {roomRates.length}
+                      </span>
+                    </div>
                     {roomRates.length === 0 ? (
-                      <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
-                        لا توجد خطط أسعار مسجلة لهذه الغرفة بعد.
+                      <p style={{ margin: 0, padding: '14px 12px', textAlign: 'center', fontSize: 12, color: 'var(--muted)', border: '1px dashed var(--border)', borderRadius: 10 }}>
+                        {t('لا توجد خطط أسعار مسجلة لهذه الغرفة بعد.', 'No rate plans registered for this room yet.')}
                       </p>
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {roomRates.map(rate => (
-                          <div
-                            key={rate.id}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              padding: '8px 12px',
-                              background: 'var(--panel-alt, rgba(0,0,0,0.02))',
-                              borderRadius: 6,
-                              fontSize: 12,
-                              border: '1px solid var(--border)',
-                              opacity: rate.active === false ? 0.65 : 1,
-                            }}
-                          >
-                            <div>
-                              <strong>{rate.name}</strong> ·{' '}
-                              <span style={{ color: 'var(--muted)' }}>
-                                {MEAL_PLAN_LABELS[String(rate.meal_plan || '').toLowerCase()] || rate.meal_plan || '—'}
-                              </span>
-                              {rate.refundability && (
-                                <span style={{ color: 'var(--muted)' }}>
-                                  {' '}· {REFUNDABILITY_LABELS[rate.refundability] || rate.refundability}
-                                </span>
-                              )}
-                              {rate.price_basis && (
-                                <span style={{ color: 'var(--muted)' }}>
-                                  {' '}· {PRICE_BASIS_LABELS[rate.price_basis] || rate.price_basis}
-                                </span>
-                              )}
-                              {rate.min_stay_nights != null && rate.min_stay_nights !== false && (
-                                <span style={{ color: 'var(--muted)' }}> · حد أدنى {rate.min_stay_nights} ليالٍ</span>
-                              )}
-                              {rate.date_from && rate.date_to && (
-                                <div style={{ color: 'var(--muted)', marginTop: 2 }}>
-                                  الصلاحية: {rate.date_from} إلى {rate.date_to}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {roomRates.map(rate => {
+                          const mealKey = String(rate.meal_plan || '').toLowerCase();
+                          const chips = [
+                            (lang === 'en' ? MEAL_PLAN_LABELS_EN[mealKey] : MEAL_PLAN_LABELS[mealKey]) || rate.meal_plan,
+                            rate.refundability
+                              ? (lang === 'en' ? REFUNDABILITY_LABELS_EN[rate.refundability] : REFUNDABILITY_LABELS[rate.refundability]) || rate.refundability
+                              : null,
+                            rate.price_basis
+                              ? (lang === 'en' ? PRICE_BASIS_LABELS_EN[rate.price_basis] : PRICE_BASIS_LABELS[rate.price_basis]) || rate.price_basis
+                              : null,
+                            rate.min_stay_nights != null && rate.min_stay_nights !== false
+                              ? t(`حد أدنى ${rate.min_stay_nights} ليالٍ`, `Min. stay ${rate.min_stay_nights} nights`)
+                              : null,
+                          ].filter(Boolean);
+                          return (
+                            <div
+                              key={rate.id}
+                              style={{
+                                display: 'grid',
+                                gap: 10,
+                                padding: '14px 16px',
+                                background: 'var(--panel-alt, rgba(0,0,0,0.02))',
+                                borderRadius: 12,
+                                border: '1px solid var(--border)',
+                                borderInlineStart: '3px solid var(--gold, #ba9450)',
+                                opacity: rate.active === false ? 0.65 : 1,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                                  <strong style={{ fontSize: 14 }}>{rate.name}</strong>
+                                  {rate.active === false && (
+                                    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(239, 68, 68, 0.1)', color: 'var(--c-ef4444)' }}>
+                                      {t('معطلة', 'Disabled')}
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ textAlign: 'end' }}>
+                                  <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2, color: 'var(--c-10b981)' }}>
+                                    <span dir="ltr">{rate.price_usd} $</span>
+                                  </div>
+                                  {rate.supplier_cost_usd > 0 && (
+                                    <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                                      {t('التكلفة', 'Cost')}: <span dir="ltr">{rate.supplier_cost_usd} $</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {chips.length > 0 && (
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  {chips.map((chip, i) => (
+                                    <span
+                                      key={i}
+                                      style={{
+                                        fontSize: 11,
+                                        padding: '3px 9px',
+                                        borderRadius: 999,
+                                        border: '1px solid var(--border)',
+                                        background: 'var(--panel, transparent)',
+                                        color: 'var(--muted)',
+                                      }}
+                                    >
+                                      {chip}
+                                    </span>
+                                  ))}
                                 </div>
                               )}
-                            </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                              <span style={{ fontWeight: 700, color: 'var(--c-10b981)' }}>
-                                {rate.price_usd} $
-                              </span>
-                              {rate.supplier_cost_usd > 0 && (
-                                <span style={{ color: 'var(--muted)', fontSize: 11 }}>
-                                  (التكلفة: {rate.supplier_cost_usd} $)
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                                {rate.date_from && rate.date_to ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--muted)' }}>
+                                    <CalendarRange size={14} aria-hidden="true" />
+                                    {t('الصلاحية', 'Validity')}:
+                                    <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{rate.date_from} → {rate.date_to}</span>
+                                  </span>
+                                ) : <span />}
+                                <span style={{ display: 'inline-flex', gap: 8 }}>
+                                  <button
+                                    type="button"
+                                    className="button secondary"
+                                    style={{ fontSize: 11, padding: '5px 14px', minHeight: 30 }}
+                                    onClick={() => openEditRate(rate)}
+                                  >
+                                    {t('تعديل', 'Edit')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button secondary"
+                                    style={{
+                                      fontSize: 11,
+                                      padding: '5px 14px',
+                                      minHeight: 30,
+                                      color: rate.active === false ? 'var(--c-10b981)' : 'var(--c-ef4444)',
+                                    }}
+                                    onClick={() => handleToggleRateActive(rate)}
+                                  >
+                                    {rate.active === false ? t('تفعيل', 'Enable') : t('تعطيل', 'Disable')}
+                                  </button>
                                 </span>
-                              )}
-                              <button
-                                type="button"
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  color: 'var(--muted)',
-                                  cursor: 'pointer',
-                                  fontSize: 11,
-                                  textDecoration: 'underline',
-                                }}
-                                onClick={() => openEditRate(rate)}
-                              >
-                                تعديل
-                              </button>
-                              <button
-                                type="button"
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  color: rate.active === false ? 'var(--c-10b981)' : 'var(--c-ef4444)',
-                                  cursor: 'pointer',
-                                  fontSize: 11,
-                                  textDecoration: 'underline',
-                                }}
-                                onClick={() => handleToggleRateActive(rate)}
-                              >
-                                {rate.active === false ? 'تفعيل' : 'تعطيل'}
-                              </button>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
