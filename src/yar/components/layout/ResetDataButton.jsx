@@ -1,12 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useT, usePrefs } from '../../i18n/prefs';
 import { errorText } from '../../i18n/errorText';
 import { systemResetApi, RESET_CONFIRMATION_PHRASE } from '../../services/api/systemResetApi';
+import { logout } from '../../accounts/repository';
+import {
+  RESET_LOGIN_NOTICE_KEY,
+  RESET_POLL_INTERVAL_MS,
+  RESET_TERMINAL_STATES,
+  isResetSessionRevoked,
+  isResetTransientError,
+  normalizeResetState,
+  resetReportMessage,
+  resetReportSummary,
+} from './resetFlow';
 
 // Full-database reset (API 213-215), main admin only. Two explicit steps:
 // preview counts first, then type the phrase + admin password to execute.
-// Never auto-retries the execute call.
+// Never auto-retries the execute call. After queueing, status is polled
+// automatically every 5s; transient failures while the service pauses are
+// tolerated silently, and a revoked session (401) returns the admin to
+// sign-in with an explanatory notice.
 
 const MODEL_LABELS = {
   'yar.booking': ['الحجوزات', 'Bookings'],
@@ -88,6 +102,12 @@ const S = {
   note: { color: 'var(--muted)', lineHeight: 1.8, margin: '0 0 14px' },
   actions: { display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' },
   error: { margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: 'color-mix(in srgb, var(--danger) 10%, transparent)', color: 'var(--danger)', fontWeight: 600, lineHeight: 1.8 },
+  statusPanel: { display: 'flex', gap: 14, alignItems: 'flex-start', border: '1px solid var(--border)', background: 'var(--bg)', borderRadius: 12, padding: '16px 18px', marginBottom: 14 },
+  statusDone: { borderColor: 'color-mix(in srgb, var(--green) 45%, transparent)', background: 'color-mix(in srgb, var(--green) 8%, transparent)' },
+  statusFailed: { borderColor: 'color-mix(in srgb, var(--danger) 45%, transparent)', background: 'color-mix(in srgb, var(--danger) 8%, transparent)' },
+  statusIcon: { width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 17, flexShrink: 0 },
+  statusText: { margin: '6px 0 0', lineHeight: 1.9 },
+  notice: { margin: '0 0 4px', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', fontWeight: 600, lineHeight: 1.8 },
 };
 
 export function ResetDataButton() {
@@ -101,16 +121,45 @@ export function ResetDataButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState(null);
+  const [connectionLost, setConnectionLost] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  // Result of the last manual "refresh status" click, so every click has a
+  // visible outcome even when the state itself has not changed.
+  const [statusNotice, setStatusNotice] = useState(null); // {kind, at}
+  const [lastCheckedAt, setLastCheckedAt] = useState(null);
   const pollRef = useRef(null);
+  const inFlightRef = useRef(null);
+  const redirectingRef = useRef(false);
+  const startedAtRef = useRef(0);
 
-  const stopPolling = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; } };
-  useEffect(() => stopPolling, []);
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+  useEffect(() => stopPolling, [stopPolling]);
+
+  const resetState = status
+    ? normalizeResetState(status, Date.now() - startedAtRef.current)
+    : 'queued';
+  const isRunning = step === 'queued' && resetState === 'queued';
+
+  // The reset revokes every session, including ours. Clear the local
+  // session and land on the sign-in screen with an explanatory notice
+  // instead of leaving the admin staring at a dead modal.
+  const goToLogin = useCallback((notice) => {
+    if (redirectingRef.current) return;
+    redirectingRef.current = true;
+    stopPolling();
+    try { sessionStorage.setItem(RESET_LOGIN_NOTICE_KEY, notice); } catch { /* ignore */ }
+    try { logout(); } catch { /* local cleanup is best-effort */ }
+    window.location.replace('/login');
+  }, [stopPolling]);
 
   const close = () => {
-    if (busy) return;
+    if (busy || isRunning || redirectingRef.current) return;
     stopPolling();
     setOpen(false); setStep('idle'); setPreview(null);
     setPhrase(''); setPassword(''); setError(''); setStatus(null);
+    setConnectionLost(false); setStatusNotice(null); setLastCheckedAt(null);
   };
 
   const loadPreview = async () => {
@@ -123,25 +172,90 @@ export function ResetDataButton() {
     } finally { setBusy(false); }
   };
 
-  const refreshStatus = useCallback(async () => {
-    try {
-      const data = await systemResetApi.status();
-      setStatus(data);
-      if (['done', 'failed', 'expired', 'idle'].includes(data?.state)) stopPolling();
-    } catch (err) {
-      setError(errorText(err, lang, { ar: 'تعذر جلب حالة الحذف.', en: 'Could not fetch reset status.' }));
+  const restartPreview = () => {
+    stopPolling();
+    setStatus(null); setConnectionLost(false); setStatusNotice(null);
+    setLastCheckedAt(null); setPhrase(''); setPassword(''); setError('');
+    setStep('preview');
+    loadPreview();
+  };
+
+  // One status check (API 215). Automatic polls stay silent on transient
+  // failures while the service pauses; a manual click always reports its
+  // outcome. A revoked session (401) sends the admin back to sign-in.
+  const refreshStatus = useCallback((options = {}) => {
+    const manual = Boolean(options?.manual);
+    if (redirectingRef.current) return Promise.resolve(null);
+    if (inFlightRef.current) {
+      if (!manual) return inFlightRef.current;
+      setStatusNotice({ kind: 'checking', at: Date.now() });
+      setCheckingStatus(true);
+      return inFlightRef.current.then((data) => {
+        if (!redirectingRef.current) {
+          setStatusNotice({
+            kind: data ? normalizeResetState(data, Date.now() - startedAtRef.current) : 'service-paused',
+            at: Date.now(),
+          });
+        }
+        return data;
+      }).finally(() => setCheckingStatus(false));
     }
-  }, []);
+    if (manual) {
+      setStatusNotice({ kind: 'checking', at: Date.now() });
+      setCheckingStatus(true);
+    }
+    const run = (async () => {
+      try {
+        const data = await systemResetApi.status();
+        const state = normalizeResetState(data, Date.now() - startedAtRef.current);
+        setStatus(data);
+        setConnectionLost(false);
+        setError('');
+        setLastCheckedAt(Date.now());
+        if (RESET_TERMINAL_STATES.includes(state)) stopPolling();
+        if (manual) setStatusNotice({ kind: state, at: Date.now() });
+        return data;
+      } catch (err) {
+        if (isResetSessionRevoked(err)) {
+          setStatusNotice({ kind: 'session-ended', at: Date.now() });
+          goToLogin('in-progress');
+          return null;
+        }
+        // Expected while the service stops during the reset (or any other
+        // poll failure): keep polling quietly, no scary error banner.
+        setConnectionLost(true);
+        setLastCheckedAt(Date.now());
+        if (manual) {
+          setStatusNotice({
+            kind: isResetTransientError(err) ? 'service-paused' : 'check-failed',
+            at: Date.now(),
+          });
+        }
+        return null;
+      } finally {
+        if (manual) setCheckingStatus(false);
+        inFlightRef.current = null;
+      }
+    })();
+    inFlightRef.current = run;
+    return run;
+  }, [goToLogin, stopPolling]);
 
   const execute = async () => {
     if (phrase !== RESET_CONFIRMATION_PHRASE || !password || !preview?.confirmation_token) return;
     setBusy(true); setError('');
     try {
       await systemResetApi.execute(preview.confirmation_token, password);
-      setPassword(''); setStep('queued');
-      await refreshStatus();
+      setPassword('');
+      startedAtRef.current = Date.now();
+      setStatus({ state: 'queued', report: {} });
+      setConnectionLost(false);
+      setStatusNotice(null);
+      setLastCheckedAt(null);
+      setStep('queued');
       stopPolling();
-      pollRef.current = setInterval(refreshStatus, 5000);
+      pollRef.current = setInterval(() => { refreshStatus(); }, RESET_POLL_INTERVAL_MS);
+      refreshStatus();
     } catch (err) {
       // No automatic retry: a failed/expired token needs a fresh preview.
       setError(errorText(err, lang, { ar: 'فشل تنفيذ الحذف. أعد المعاينة وحاول مجددًا.', en: 'Reset failed. Reload the preview and try again.' }));
@@ -154,6 +268,7 @@ export function ResetDataButton() {
   const totalOf = (obj) => countsList(obj).reduce((sum, [, v]) => sum + Number(v), 0);
   const canExecute = phrase === RESET_CONFIRMATION_PHRASE && password.length > 0 && !busy;
   const fmt = (n) => Number(n).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US');
+  const fmtTime = (ts) => new Date(ts).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   const renderCounts = (obj, emptyAr, emptyEn) => {
     const list = countsList(obj);
@@ -168,6 +283,134 @@ export function ResetDataButton() {
             <div style={S.rowCount}>{fmt(v)}</div>
           </div>
         ))}
+      </div>
+    );
+  };
+
+  const summary = resetState === 'done' ? resetReportSummary(status?.report, preview) : null;
+  const failureMessage = resetState === 'failed' ? resetReportMessage(status?.report) : null;
+
+  const noticeText = (notice) => {
+    if (!notice) return '';
+    const time = fmtTime(notice.at);
+    switch (notice.kind) {
+      case 'checking':
+        return t('جاري التحقق من حالة الحذف الآن…', 'Checking the reset status now…');
+      case 'queued':
+        return t(`تم التحقق في ${time}: الحذف ما زال جاريًا، وسنواصل المتابعة تلقائيًا.`, `Checked at ${time}: deletion is still in progress; we will keep following up automatically.`);
+      case 'service-paused':
+        return t(`تم التحقق في ${time}: الخدمة متوقفة مؤقتًا أثناء الحذف، وسنواصل التحقق تلقائيًا. لا حاجة لإعادة المحاولة.`, `Checked at ${time}: the service is paused during deletion; we will keep checking automatically. No need to retry.`);
+      case 'check-failed':
+        return t(`تم التحقق في ${time}: تعذر جلب الحالة هذه المرة، وسنواصل التحقق تلقائيًا.`, `Checked at ${time}: status could not be fetched this time; we will keep checking automatically.`);
+      case 'done':
+        return t(`تم التحقق في ${time}: اكتمل حذف البيانات.`, `Checked at ${time}: data deletion is complete.`);
+      case 'failed':
+        return t(`تم التحقق في ${time}: لم يكتمل الحذف.`, `Checked at ${time}: deletion did not complete.`);
+      case 'expired':
+        return t(`تم التحقق في ${time}: انتهت صلاحية طلب الحذف.`, `Checked at ${time}: the reset request has expired.`);
+      case 'session-ended':
+        return t('انتهت جلستك بسبب الحذف. جاري الانتقال لتسجيل الدخول…', 'Your session ended because of the reset. Redirecting to sign-in…');
+      default:
+        return '';
+    }
+  };
+
+  const renderStatus = () => {
+    if (resetState === 'done' && summary) {
+      const facts = [];
+      if (summary.preservedAdminId != null) {
+        facts.push([t('حساب المدير الرئيسي', 'Main admin account'), t('محفوظ ولم يُحذف', 'Preserved, not deleted')]);
+      }
+      if (summary.sessionsRevoked != null) {
+        facts.push([t('جلسات الدخول', 'Sign-in sessions'), summary.sessionsRevoked ? t('تم إلغاؤها', 'Revoked') : t('لم تُلغَ', 'Not revoked')]);
+      }
+      if (summary.sequencesReset != null) {
+        facts.push([t('تسلسلات الترقيم', 'Numbering sequences'), summary.sequencesReset ? t('أُعيد ضبطها', 'Reset') : t('لم تُضبط', 'Not reset')]);
+      }
+      if (summary.backupReference) {
+        facts.push([t('مرجع النسخة الاحتياطية', 'Backup reference'), summary.backupReference]);
+      }
+      return (
+        <>
+          <div style={{ ...S.statusPanel, ...S.statusDone }} role="status">
+            <span style={{ ...S.statusIcon, background: 'color-mix(in srgb, var(--green) 16%, transparent)', color: 'var(--green)' }} aria-hidden="true">✓</span>
+            <div>
+              <strong>{t('اكتمل حذف البيانات', 'Data deletion complete')}</strong>
+              <p style={S.statusText}>{t('سجّل الدخول من جديد بحساب المدير الرئيسي للبدء من لوحة نظيفة.', 'Sign in again with the main admin account to start from a clean dashboard.')}</p>
+            </div>
+          </div>
+          {summary.source === 'preview' && (
+            <p style={S.note}>{t('لم يُرجع الخادم أعدادًا تفصيلية، فالملخص التالي من معاينة ما قبل التنفيذ.', 'The server returned no detailed counts, so the summary below is from the pre-reset preview.')}</p>
+          )}
+          <div style={S.totals}>
+            <div style={S.totalCard(true)}>
+              <div style={S.totalNum(true)}>{fmt(summary.deletedTotal)}</div>
+              <div style={S.totalLabel}>{t('سجل تم حذفه', 'records deleted')}</div>
+            </div>
+            <div style={S.totalCard(false)}>
+              <div style={S.totalNum(false)}>{fmt(summary.protectedTotal)}</div>
+              <div style={S.totalLabel}>{t('سجل محمي بقي كما هو', 'protected records kept')}</div>
+            </div>
+          </div>
+          <h4 style={{ ...S.sectionTitle, marginTop: 0 }}>{t('تفاصيل ما تم حذفه', 'What was deleted')}</h4>
+          {renderCounts(summary.deleted, 'لا بيانات', 'No data')}
+          <h4 style={S.sectionTitle}>{t('محمي وبقي كما هو', 'Protected and kept')}</h4>
+          {renderCounts(summary.protectedCounts, 'لا شيء', 'Nothing')}
+          {facts.length > 0 && (
+            <>
+              <h4 style={S.sectionTitle}>{t('ملخص التنفيذ', 'Execution summary')}</h4>
+              <div style={S.grid}>
+                {facts.map(([label, value]) => (
+                  <div key={label} style={S.row}>
+                    <div style={S.rowName}>{label}</div>
+                    <div style={{ fontWeight: 600, textAlign: 'end' }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      );
+    }
+    if (resetState === 'failed') {
+      return (
+        <div style={{ ...S.statusPanel, ...S.statusFailed }} role="alert">
+          <span style={{ ...S.statusIcon, background: 'color-mix(in srgb, var(--danger) 14%, transparent)', color: 'var(--danger)' }} aria-hidden="true">!</span>
+          <div>
+            <strong>{t('لم يكتمل حذف البيانات', 'Data deletion did not complete')}</strong>
+            {failureMessage && <p style={S.statusText}>{lang === 'ar' ? failureMessage.ar : failureMessage.en}</p>}
+            <p style={S.statusText}>{t('الخطوة التالية: أعد المعاينة للتحقق من الحالة الحالية قبل أي محاولة جديدة، وإذا تكرر الفشل تواصل مع فريق الباك إند ولا تعيد التنفيذ قبل التأكد.', 'Next step: reload the preview to verify the current state before any new attempt. If it keeps failing, contact the backend team and do not re-run it before confirming.')}</p>
+          </div>
+        </div>
+      );
+    }
+    if (resetState === 'expired') {
+      return (
+        <div style={{ ...S.statusPanel, ...S.statusFailed }} role="alert">
+          <span style={{ ...S.statusIcon, background: 'color-mix(in srgb, var(--danger) 14%, transparent)', color: 'var(--danger)' }} aria-hidden="true">!</span>
+          <div>
+            <strong>{t('انتهت صلاحية طلب الحذف', 'The reset request has expired')}</strong>
+            <p style={S.statusText}>{t('الخطوة التالية: أعد المعاينة للحصول على رمز تأكيد جديد، ثم أكّد الحذف من جديد إذا كنت ما زلت تريده.', 'Next step: reload the preview to get a fresh confirmation token, then confirm the reset again if you still want it.')}</p>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div style={S.statusPanel} role="status">
+        <span className="yar-spinner" style={{ width: 24, height: 24, flexShrink: 0 }} aria-hidden="true" />
+        <div>
+          <strong>{t('جارٍ حذف البيانات…', 'Deleting data…')}</strong>
+          <p style={S.statusText}>
+            {connectionLost
+              ? t('الخدمة متوقفة مؤقتًا أثناء الحذف، وهذا متوقع. سنواصل التحقق تلقائيًا كل 5 ثوانٍ، وعند إلغاء جلستك سننقلك لتسجيل الدخول تلقائيًا.', 'The service is paused during deletion, which is expected. We will keep checking automatically every 5 seconds, and when your session is revoked we will take you to sign-in automatically.')
+              : t('تمت جدولة الحذف ويجري تنفيذه. قد تتوقف الخدمة مؤقتًا، ونتحقق من الحالة تلقائيًا كل 5 ثوانٍ، وعند إلغاء جلستك سننقلك لتسجيل الدخول تلقائيًا.', 'Deletion is queued and running. The service may pause briefly; we check the status automatically every 5 seconds, and when your session is revoked we will take you to sign-in automatically.')}
+          </p>
+          {lastCheckedAt && (
+            <p style={{ ...S.statusText, color: 'var(--muted)' }}>
+              {t(`آخر تحقق: ${fmtTime(lastCheckedAt)}`, `Last checked: ${fmtTime(lastCheckedAt)}`)}
+            </p>
+          )}
+        </div>
       </div>
     );
   };
@@ -193,11 +436,15 @@ export function ResetDataButton() {
                 <span style={S.warnIcon} aria-hidden="true">⚠</span>
                 {t('حذف كل بيانات الداشبورد', 'Delete all dashboard data')}
               </h3>
-              <p style={S.subtitle}>{t('إجراء نهائي لا يمكن التراجع عنه، وللمدير الرئيسي فقط. راجع الأعداد ثم أكّد بالعبارة وكلمة المرور.', 'A permanent, irreversible action for the main admin only. Review the counts, then confirm with the phrase and your password.')}</p>
+              <p style={S.subtitle}>
+                {step === 'queued'
+                  ? t('نتابع حالة الحذف تلقائيًا، ولا تحتاج لفعل أي شيء.', 'We follow the reset status automatically; you do not need to do anything.')
+                  : t('إجراء نهائي لا يمكن التراجع عنه، وللمدير الرئيسي فقط. راجع الأعداد ثم أكّد بالعبارة وكلمة المرور.', 'A permanent, irreversible action for the main admin only. Review the counts, then confirm with the phrase and your password.')}
+              </p>
             </div>
 
             <div style={S.body}>
-              {error && <p role="alert" style={S.error}>{error}</p>}
+              {error && step !== 'queued' && <p role="alert" style={S.error}>{error}</p>}
               {step === 'preview' && <p style={{ color: 'var(--muted)', margin: 0 }}>{t('جاري تحميل المعاينة…', 'Loading preview…')}</p>}
 
               {step === 'confirm' && preview && (
@@ -221,9 +468,10 @@ export function ResetDataButton() {
 
               {step === 'queued' && (
                 <>
-                  <p style={{ marginTop: 0, lineHeight: 1.9 }}>{t('تمت جدولة الحذف. قد تتوقف الخدمة مؤقتًا وستحتاج إعادة تسجيل الدخول.', 'Reset queued. The service may pause briefly and you will need to sign in again.')}</p>
-                  <p>{t('الحالة:', 'State:')} <strong>{status?.state || 'queued'}</strong></p>
-                  {status?.report != null && <pre style={{ whiteSpace: 'pre-wrap', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, direction: 'ltr', textAlign: 'left' }}>{JSON.stringify(status.report, null, 2)}</pre>}
+                  {renderStatus()}
+                  {statusNotice && (
+                    <p role="status" aria-live="polite" style={S.notice}>{noticeText(statusNotice)}</p>
+                  )}
                 </>
               )}
             </div>
@@ -249,13 +497,38 @@ export function ResetDataButton() {
                         : t('أدخل كلمة مرور المدير لتفعيل زر الحذف.', 'Enter the admin password to enable the delete button.')}
                     </p>
                   )}
-                  <p style={S.note}>{t('رمز التأكيد صالح 5 دقائق. قد تتوقف الخدمة مؤقتًا وستحتاج إعادة تسجيل الدخول بعد الحذف.', 'Confirmation token is valid for 5 minutes. The service may pause briefly and you will need to sign in again afterwards.')}</p>
+                  <p style={S.note}>{t('رمز التأكيد صالح 5 دقائق. بعد التنفيذ قد تتوقف الخدمة مؤقتًا، وسنتابع الحالة وننقلك لتسجيل الدخول تلقائيًا.', 'Confirmation token is valid for 5 minutes. After execution the service may pause briefly; we will follow the status and take you to sign-in automatically.')}</p>
                 </>
               )}
               <div style={S.actions}>
-                <button type="button" className="button" onClick={close} disabled={busy}>{t('إلغاء', 'Cancel')}</button>
-                {step === 'queued' && (
-                  <button type="button" className="button" onClick={refreshStatus}>{t('تحديث الحالة', 'Refresh status')}</button>
+                {step !== 'queued' && (
+                  <button type="button" className="button" onClick={close} disabled={busy}>{t('إلغاء', 'Cancel')}</button>
+                )}
+                {step === 'queued' && isRunning && (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => refreshStatus({ manual: true })}
+                    disabled={checkingStatus}
+                    aria-busy={checkingStatus}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <RefreshCw size={16} className={checkingStatus ? 'animate-spin' : undefined} aria-hidden="true" />
+                    {checkingStatus ? t('جاري التحقق…', 'Checking…') : t('تحديث الحالة', 'Refresh status')}
+                  </button>
+                )}
+                {step === 'queued' && resetState === 'done' && (
+                  <button type="button" className="button primary" onClick={() => goToLogin('done')}>
+                    {t('تسجيل الدخول من جديد', 'Sign in again')}
+                  </button>
+                )}
+                {step === 'queued' && (resetState === 'failed' || resetState === 'expired') && (
+                  <>
+                    <button type="button" className="button" onClick={close}>{t('إغلاق', 'Close')}</button>
+                    <button type="button" className="button primary" onClick={restartPreview} disabled={busy}>
+                      {t('إعادة المعاينة', 'Reload preview')}
+                    </button>
+                  </>
                 )}
                 {step === 'preview' && error && (
                   <button type="button" className="button" onClick={loadPreview} disabled={busy}>{t('إعادة المحاولة', 'Retry')}</button>

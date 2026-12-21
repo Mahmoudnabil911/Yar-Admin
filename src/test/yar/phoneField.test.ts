@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { COUNTRIES, findCountry, filterCountries } from '@/yar/accounts/countries';
-import { normalizePhone } from '@/yar/accounts/phone';
-import { formatInternationalPhone } from '@/yar/auth/LoginScreen';
+import { localPhoneValue, normalizePhone, phoneDialCode } from '@/yar/accounts/phone';
+import { formatInternationalPhone, isVerificationRequiredError } from '@/yar/auth/LoginScreen';
 
 describe('Country code and flag registry', () => {
-  it('only includes Iraq (+964) and Iran (+98)', () => {
-    expect(COUNTRIES).toHaveLength(2);
-    expect(COUNTRIES.map(c => c.iso)).toEqual(['IQ', 'IR']);
-    expect(COUNTRIES.map(c => c.code)).toEqual(['+964', '+98']);
+  it('only includes Iraq (+964), Egypt (+20) and Iran (+98)', () => {
+    expect(COUNTRIES).toHaveLength(3);
+    expect(COUNTRIES.map(c => c.iso)).toEqual(['IQ', 'EG', 'IR']);
+    expect(COUNTRIES.map(c => c.code)).toEqual(['+964', '+20', '+98']);
   });
 
   it('MUST NOT include Israel (IL / +972) anywhere in the list', () => {
@@ -70,10 +70,48 @@ describe('Country code and flag registry', () => {
       expect(formatInternationalPhone('+964', '0783 140 0500')).toBe('+9647831400500');
       expect(formatInternationalPhone('+964', '+9647831400500')).toBe('+9647831400500');
       expect(formatInternationalPhone('+20', '+20 1027197422')).toBe('+201027197422');
+      // Regression: bare dial code must not be prefixed a second time.
+      expect(formatInternationalPhone('+20', '201027197422')).toBe('+201027197422');
+      expect(formatInternationalPhone('+964', '9647831400500')).toBe('+9647831400500');
+      expect(formatInternationalPhone('+20', '+201014861696')).toBe('+201014861696');
     });
   });
 
-  describe('normalizePhone for Iraq (+964) and Iran (+98)', () => {
+  describe('localPhoneValue shown next to the country selector', () => {
+    it('strips a stored or pasted dial code so it never appears twice', () => {
+      expect(localPhoneValue('+201014861696', '+20')).toBe('1014861696');
+      expect(localPhoneValue('+20 101 486 1696', '+20')).toBe('1014861696');
+      expect(localPhoneValue('201014861696', '+20')).toBe('1014861696');
+      expect(localPhoneValue('00201014861696', '+20')).toBe('1014861696');
+      expect(localPhoneValue('+9647831400500', '+964')).toBe('7831400500');
+      expect(localPhoneValue('+989123456789', '+98')).toBe('9123456789');
+    });
+
+    it('leaves plain local input untouched while typing', () => {
+      expect(localPhoneValue('1014861696', '+20')).toBe('1014861696');
+      expect(localPhoneValue('01014861696', '+20')).toBe('01014861696');
+      expect(localPhoneValue('101', '+20')).toBe('101');
+      expect(localPhoneValue('', '+20')).toBe('');
+    });
+
+    it('round-trips display value back to a single E.164 code', () => {
+      const shown = localPhoneValue('+201014861696', '+20');
+      expect(normalizePhone(shown, '+20')).toBe('+201014861696');
+      expect(phoneDialCode('+201014861696')).toBe('+20');
+      expect(phoneDialCode('1014861696')).toBeNull();
+    });
+  });
+
+  describe('normalizePhone for Iraq (+964), Egypt (+20) and Iran (+98)', () => {
+    it('validates Egyptian mobile numbers (10 digits starting 10/11/12/15, or 11 with leading 0)', () => {
+      expect(normalizePhone('0101 234 5678', '+20')).toBe('+201012345678');
+      expect(normalizePhone('1012345678', '+20')).toBe('+201012345678');
+      expect(normalizePhone('+201512345678', '+20')).toBe('+201512345678');
+      expect(normalizePhone('201112345678', '+20')).toBe('+201112345678');
+      expect(() => normalizePhone('01312345678', '+20')).toThrow();
+      expect(() => normalizePhone('0101234567', '+20')).toThrow();
+    });
+
     it('validates Iraqi mobile numbers (10 digits starting 73-79, or 11 with leading 0)', () => {
       expect(normalizePhone('0783 140 0500', '+964')).toBe('+9647831400500');
       expect(normalizePhone('7831400500', '+964')).toBe('+9647831400500');
@@ -91,3 +129,12 @@ describe('Country code and flag registry', () => {
   });
 });
 
+
+
+describe('unverified staff login flow', () => {
+  it('routes verification errors to the OTP screen', () => {
+    expect(isVerificationRequiredError({ status: 403, code: 'forbidden_role', en: 'Insufficient permission / phone not verified' })).toBe(true);
+    expect(isVerificationRequiredError({ code: 'verification_required' })).toBe(true);
+    expect(isVerificationRequiredError({ status: 401, code: 'invalid_credentials', en: 'Invalid credentials' })).toBe(false);
+  });
+});

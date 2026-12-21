@@ -10,7 +10,7 @@ import { useT } from '../i18n/prefs';
 import { errorText } from '../i18n/errorText';
 import * as R from './repository';
 import PhoneField from './PhoneField';
-import { formatPhone } from './phone';
+import { formatPhone, normalizePhone } from './phone';
 import { isAuthenticated } from '../services/api/authApi';
 import { usersAdminApi } from '../services/api/usersAdminApi';
 
@@ -26,6 +26,7 @@ function mapBackendUser(u) {
     phoneReviewRequired: !phone,
     role: u.role || 'booking_employee',
     status: u.active === false ? 'inactive' : 'active',
+    verified: u.verified === true,
     lastLogin: u.last_login || null,
     createdAt: u.created_at || null,
     createdBy: u.created_by || '',
@@ -160,11 +161,14 @@ export default function UsersPage() {
       if (hasAuth) {
         if (modal.kind === 'user') {
           if (form.id) {
-            // API 094 | PATCH /api/v1/admin/users/{user_id}
+            if (form.verified === false && form.status === 'active') {
+              throw new Error(t('لا يمكن تفعيل الحساب يدويًا قبل تحقق OTP عبر واتساب. اطلب من الموظف إدخال رمز التحقق من شاشة تسجيل الدخول.', 'This account cannot be activated manually before WhatsApp OTP verification. Ask the employee to enter the verification code from the sign-in screen.'));
+            }
+            // API 094: name/active only here; role conversion is denied by
+            // the backend, so never send a changed role from this form.
             await usersAdminApi.updateUser(form.id, {
               name: form.name,
               active: form.status === 'active',
-              role: form.role === 'admin' ? 'admin' : 'booking_employee',
             });
           } else {
             // API 093 | POST /api/v1/admin/users
@@ -172,10 +176,7 @@ export default function UsersPage() {
             if (!rawPhone) {
               throw new Error(t('أدخل رقم الهاتف.', 'Enter mobile number.'));
             }
-            const cleaned = rawPhone.replace(/[\s-]/g, '');
-            const phone = cleaned.startsWith('+')
-              ? cleaned
-              : `${countryCode}${cleaned.replace(/^0+/, '')}`;
+            const phone = normalizePhone(rawPhone, countryCode);
             if (password !== confirm) {
               throw new Error(t('كلمتا المرور غير متطابقتين.', 'Passwords must match.'));
             }
@@ -227,6 +228,10 @@ export default function UsersPage() {
     try {
       if (hasAuth) {
         const nextActive = u.status !== 'active';
+        if (nextActive && u.verified === false) {
+          showToast(t('لا يمكن تفعيل الحساب يدويًا قبل تحقق OTP عبر واتساب.', 'This account cannot be activated manually before WhatsApp OTP verification.'), 'error');
+          return;
+        }
         await usersAdminApi.updateUser(u.id, { active: nextActive });
         await loadBackendUsers();
         showToast(t('تم تحديث حالة الحساب على الخادم.', 'Account status updated on server.'));
@@ -394,7 +399,7 @@ export default function UsersPage() {
                         </td>
                         <td>
                           <span className={`account-status ${u.status}`}>
-                            {u.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Inactive')}
+                            {u.verified === false ? t('بانتظار تحقق OTP', 'Awaiting OTP verification') : u.status === 'active' ? t('نشط', 'Active') : t('موقوف', 'Inactive')}
                           </span>
                         </td>
                         <td>{date(u.lastLogin)}</td>
@@ -593,7 +598,7 @@ export default function UsersPage() {
                       </span>
                       <select
                         value={form.role}
-
+                        disabled={hasAuth && !isCreateMode}
                         onChange={e => setForm({ ...form, role: e.target.value })}
                       >
                         <option value="booking_employee">
@@ -601,15 +606,17 @@ export default function UsersPage() {
                         </option>
                         <option value="admin">{t('مدير النظام', 'Administrator')}</option>
                       </select>
+                      {hasAuth && !isCreateMode && <small>{t('تغيير الدور غير متاح من الخادم.', 'Role changes are not available from the server.')}</small>}
                     </label>
 
                     {(!hasAuth || !isCreateMode) && (
                       <label className="account-field">
                         {t('الحالة', 'Status')}
-                        <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
+                        <select value={form.status} disabled={hasAuth && form.verified === false} onChange={e => setForm({ ...form, status: e.target.value })}>
                           <option value="active">{t('نشط', 'Active')}</option>
                           <option value="inactive">{t('موقوف', 'Inactive')}</option>
                         </select>
+                        {hasAuth && form.verified === false && <small>{t('الحساب بانتظار تحقق OTP عبر واتساب، ولا يمكن تفعيله يدويًا من هنا. يفعّله الموظف برمز التحقق من شاشة تسجيل الدخول.', 'This account is awaiting WhatsApp OTP verification and cannot be activated manually here. The employee activates it with the code from the sign-in screen.')}</small>}
                       </label>
                     )}
 

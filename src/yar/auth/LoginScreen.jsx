@@ -8,17 +8,19 @@ import { useT } from '../i18n/prefs';
 import { errorText } from '../i18n/errorText';
 import { usePrefs } from '../i18n/prefs';
 import PhoneField from '../accounts/PhoneField';
-import { iraqiPhone } from '../accounts/phone';
+import { iraqiPhone, localPhoneValue, normalizePhone } from '../accounts/phone';
 import { authApi } from '../services/api/authApi';
+import { RESET_LOGIN_NOTICE_KEY } from '../components/layout/resetFlow';
 
 export function formatInternationalPhone(countryCode, input) {
-  const trimmed = (input || '').trim();
-  if (trimmed.startsWith('+')) {
-    return trimmed.replace(/[\s-]/g, '');
-  }
-  const cleaned = trimmed.replace(/[\s-]/g, '').replace(/^0+/, '');
-  const dial = (countryCode || '').trim().replace(/[\s-]/g, '');
-  return `${dial}${cleaned}`;
+  // Single normalization path: local, bare dial-code and E.164 input all
+  // produce the dial code exactly once (e.g. +20 + 2010... never duplicates).
+  return normalizePhone(input, countryCode || '+964');
+}
+
+export function isVerificationRequiredError(err) {
+  const text = `${err?.code || ''} ${err?.ar || ''} ${err?.en || ''} ${err?.message || ''}`.toLowerCase();
+  return err?.status === 403 || /verification_required|phone_not_verified|not_verified|account_inactive|phone not verified|not verified|unverified|غير مفع|لم يتم التحقق|تحقق.*واتساب|whatsapp verification/.test(text);
 }
 
 export default function LoginScreen({ initialMode }) {
@@ -44,7 +46,7 @@ export default function LoginScreen({ initialMode }) {
 
   const [mode, setMode] = useState(
     initialMode && initialMode !== 'register' ? initialMode : 'login',
-  ); // 'login' | 'forgot' | 'forgot_confirm'
+  ); // 'login' | 'verify' | 'forgot' | 'forgot_confirm'
 
   useEffect(() => {
     if (initialMode && initialMode !== 'register' && initialMode !== mode) {
@@ -66,8 +68,48 @@ export default function LoginScreen({ initialMode }) {
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
-  const [statusMsg, setStatusMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState(() => {
+    // Notice left by the automatic data-reset flow when it revoked the
+    // session and sent the admin back here.
+    try {
+      const notice = sessionStorage.getItem(RESET_LOGIN_NOTICE_KEY);
+      if (notice === 'done') {
+        return t('اكتمل حذف كل البيانات وتم إلغاء جلستك. سجّل الدخول من جديد بحساب المدير الرئيسي.', 'All data was deleted and your session was revoked. Sign in again with the main admin account.');
+      }
+      if (notice === 'in-progress') {
+        return t('حذف كل البيانات جارٍ أو اكتمل وتم إلغاء جلستك. انتظر قليلًا ثم سجّل الدخول من جديد بحساب المدير الرئيسي.', 'Data deletion is in progress or complete and your session was revoked. Wait a moment, then sign in again with the main admin account.');
+      }
+    } catch { /* ignore */ }
+    return '';
+  });
+
+  useEffect(() => {
+    try { sessionStorage.removeItem(RESET_LOGIN_NOTICE_KEY); } catch { /* ignore */ }
+  }, []);
   const [busy, setBusy] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (!resendIn) return undefined;
+    const timer = setTimeout(() => setResendIn((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  function phoneForOtp() {
+    return normalizePhone(identifier, countryCode);
+  }
+
+  function openVerify() {
+    setError('');
+    setOtpCode('');
+    try {
+      const phone = phoneForOtp();
+      const code = phone.startsWith('+20') ? '+20' : phone.startsWith('+98') ? '+98' : '+964';
+      setCountryCode(code);
+      setIdentifier(localPhoneValue(phone, code));
+    } catch { /* keep entered value so the user can correct it */ }
+    setMode('verify');
+  }
 
   function resetState() {
     setError('');
@@ -99,10 +141,61 @@ export default function LoginScreen({ initialMode }) {
       }
       window.location.replace('/dashboard');
     } catch (err) {
+      if (isVerificationRequiredError(err)) {
+        openVerify();
+        setStatusMsg(t('حسابك بانتظار تفعيل رقم الهاتف. أدخل رمز التحقق المرسل عبر واتساب.', 'Your account is awaiting phone verification. Enter the WhatsApp verification code.'));
+      } else {
+        setError(errorText(err, lang));
+        setPassword('');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    setError('');
+    setStatusMsg('');
+    setBusy(true);
+    try {
+      const phone = phoneForOtp();
+      setIdentifier(localPhoneValue(phone, countryCode));
+      await authApi.requestOtp(phone);
+      setResendIn(60);
+      setStatusMsg(t('إذا كان الحساب بانتظار التحقق، فسيصلك رمز جديد عبر واتساب.', 'If the account is awaiting verification, a new WhatsApp code will be sent.'));
+    } catch (err) {
       setError(errorText(err, lang));
     } finally {
       setBusy(false);
-      setPassword('');
+    }
+  }
+
+  async function handleVerify(e) {
+    e.preventDefault();
+    setError('');
+    setStatusMsg('');
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError(t('أدخل رمز التحقق المكوّن من 6 أرقام.', 'Enter the 6-digit verification code.'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const phone = phoneForOtp();
+      setIdentifier(localPhoneValue(phone, countryCode));
+      await authApi.verifyOtp(phone, otpCode.trim());
+      setOtpCode('');
+      if (password) {
+        await auth.signIn(phone, password);
+        setPassword('');
+        window.location.replace('/dashboard');
+        return;
+      }
+      setMode('login');
+      setStatusMsg(t('تم تفعيل الحساب بنجاح. سجّل الدخول الآن.', 'Account activated successfully. Sign in now.'));
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -114,7 +207,7 @@ export default function LoginScreen({ initialMode }) {
     try {
       const formattedPhone = formatInternationalPhone(countryCode, identifier);
       await authApi.requestPasswordReset(formattedPhone);
-      setIdentifier(formattedPhone);
+      setIdentifier(localPhoneValue(formattedPhone, countryCode));
       setOtpCode('');
       setPassword('');
       setConfirmPassword('');
@@ -194,6 +287,13 @@ export default function LoginScreen({ initialMode }) {
         </>
       )}
 
+      {mode === 'verify' && (
+        <>
+          <h1>{t('تفعيل الحساب', 'Activate Account')}</h1>
+          <p>{t('أدخل رقم الهاتف ورمز التحقق المرسل عبر واتساب لتفعيل حسابك الجديد', 'Enter your mobile number and the WhatsApp verification code to activate your new account')}</p>
+        </>
+      )}
+
       {mode === 'forgot_confirm' && (
         <>
           <h1>{t('إعادة تعيين كلمة المرور', 'Reset Password')}</h1>
@@ -250,6 +350,51 @@ export default function LoginScreen({ initialMode }) {
           <Button disabled={busy} type="submit">
             {busy ? t('جاري المعالجة…', 'Processing…') : t('تسجيل الدخول', 'Sign In')}
             <ArrowUpRight />
+          </Button>
+        </form>
+      )}
+
+      {mode === 'verify' && (
+        <form onSubmit={handleVerify} className="account-form">
+          <PhoneField
+            label={t('رقم الهاتف', 'Mobile Number')}
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            country={countryCode}
+            onCountryChange={setCountryCode}
+            lang={lang}
+            required
+          />
+          <Field
+            label={t('رمز التحقق (OTP)', 'Verification Code (OTP)')}
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            value={otpCode}
+            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            required
+          />
+          {!password && (
+            <div className="account-password">
+              <Field
+                label={t('كلمة المرور', 'Password')}
+                type={show ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <Button variant="ghost" size="icon" type="button" aria-label={show ? t('إخفاء كلمة المرور', 'Hide Password') : t('إظهار كلمة المرور', 'Show Password')} onClick={() => setShow(!show)}>
+                {show ? <EyeOff /> : <Eye />}
+              </Button>
+            </div>
+          )}
+          <Button disabled={busy} type="submit">
+            {busy ? t('جاري المعالجة…', 'Processing…') : t('تفعيل الحساب وتسجيل الدخول', 'Activate Account and Sign In')}
+            <ArrowUpRight />
+          </Button>
+          <Button variant="link" type="button" disabled={busy || resendIn > 0} onClick={handleResendOtp} style={{ color: 'var(--ink)' }}>
+            {resendIn > 0 ? t(`إعادة إرسال الرمز بعد ${resendIn} ثانية`, `Resend code in ${resendIn} seconds`) : t('إعادة إرسال رمز التحقق', 'Resend Verification Code')}
           </Button>
         </form>
       )}
@@ -314,6 +459,14 @@ export default function LoginScreen({ initialMode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 12 }}>
         {mode === 'login' && (
           <>
+            <Button
+              variant="link"
+              type="button"
+              style={{ color: 'var(--ink)' }}
+              onClick={openVerify}
+            >
+              {t('حساب جديد؟ فعّله برمز التحقق', 'New account? Activate it with a verification code')}
+            </Button>
             <Button
               variant="link"
               type="button"

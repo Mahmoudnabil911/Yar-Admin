@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ChevronDown, Search } from 'lucide-react';
 import { COUNTRIES, findCountry, filterCountries } from './countries';
 import { usePrefs } from '../i18n/prefs';
+import { localPhoneValue, phoneDialCode } from './phone';
 
 export default function PhoneField({
   label,
@@ -41,6 +42,26 @@ export default function PhoneField({
     } else {
       setInternalCountry(selected.code);
     }
+    // Keep the stored value local-only so switching country cannot resurrect
+    // a dial code inside the input.
+    const local = localPhoneValue(value, activeCountry);
+    if (onChange && local !== (value || '')) {
+      onChange({ target: { value: local }, currentTarget: { value: local } });
+    }
+  }
+
+  function handleChange(e) {
+    const raw = e.target.value;
+    const embedded = phoneDialCode(raw);
+    if (embedded && embedded !== activeCountry) {
+      const selected = COUNTRIES.find((c) => c.code === embedded);
+      if (onCountryChange) onCountryChange(embedded, selected?.iso);
+      else setInternalCountry(embedded);
+    }
+    // Pasting/typing the full international number keeps only the local part
+    // in the input; the selector already shows the dial code.
+    e.target.value = localPhoneValue(raw, embedded || activeCountry);
+    if (onChange) onChange(e);
   }
 
   const filteredCountries = filterCountries(search);
@@ -149,8 +170,8 @@ export default function PhoneField({
           autoComplete={autoComplete}
           maxLength={16}
           placeholder={placeholder || current.placeholder || '783 140 0500'}
-          value={value || ''}
-          onChange={onChange}
+          value={localPhoneValue(value, activeCountry)}
+          onChange={handleChange}
           required={required}
           className="flex-1 min-w-0 h-[44px] px-3 border border-input rounded-md bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           style={{ flex: 1, minWidth: 0, height: '44px' }}

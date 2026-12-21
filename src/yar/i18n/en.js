@@ -3899,4 +3899,11 @@ export const EN = {
   'دور حالي غير معروف': 'Unknown current role',
   'بدون دور محدد': 'No role specified',
   '12 حرفًا على الأقل تتضمن أحرفًا وأرقامًا. الحساب يبدأ غير مفعّل ويحتاج تحقق OTP عبر واتساب قبل تسجيل الدخول.': 'At least 12 characters including letters and digits. The account starts inactive and needs WhatsApp OTP verification before sign-in.',
+  'رابط فيديو الفندق': 'Hotel video link',
+  'روابط صور الفندق (رابط في كل سطر، حتى 30)': 'Hotel image links (one per line, up to 30)',
+  'وقت الدخول': 'Check-in time',
+  'وقت الخروج': 'Check-out time',
+  'خط العرض': 'Latitude',
+  'خط الطول': 'Longitude',
+
 };

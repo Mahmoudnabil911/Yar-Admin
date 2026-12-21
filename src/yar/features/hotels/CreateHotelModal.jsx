@@ -5,7 +5,6 @@ import { Drawer } from '../../components/ui/Drawer';
 import { useToast } from '../../components/ui/Toast';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { catalogAdminApi } from '../../services/api/catalogAdminApi';
-import { suppliersApi } from '../../services/api/suppliersApi';
 import { normalizeHotelTime } from '../../services/hotelTime';
 
 // Every Admin_hotels field the collection documents (API 070/071), except
@@ -32,12 +31,14 @@ const TEXT_FIELDS = [
   ['extra_bed_policy', 'سياسة السرير الإضافي', 'textarea', null, true],
   ['pet_policy', 'سياسة الحيوانات الأليفة', 'textarea', null, true],
   ['smoking_policy', 'سياسة التدخين', 'textarea', null, true],
+  ['video_url', 'رابط فيديو الفندق', 'url', 'ltr'],
+  ['gallery', 'روابط صور الفندق (رابط في كل سطر، حتى 30)', 'textarea', 'ltr', true],
 ];
 
 const NUMBER_FIELDS = [
   ['min_check_in_age', 'الحد الأدنى لعمر تسجيل الدخول', 0, 99, false],
-  ['latitude', 'خط العرض (latitude)', -90, 90, true],
-  ['longitude', 'خط الطول (longitude)', -180, 180, true],
+  ['latitude', 'خط العرض', -90, 90, true],
+  ['longitude', 'خط الطول', -180, 180, true],
 ];
 
 const clean = value => (value === false || value === null || value === undefined ? '' : String(value));
@@ -63,9 +64,6 @@ export function CreateHotelModal({
   const [stars, setStars] = useState('');
   const [checkInTime, setCheckInTime] = useState('');
   const [checkOutTime, setCheckOutTime] = useState('');
-  const [supplierId, setSupplierId] = useState('');
-  const [suppliers, setSuppliers] = useState([]);
-  const [suppliersError, setSuppliersError] = useState('');
   const [published, setPublished] = useState(false);
   const [active, setActive] = useState(true);
 
@@ -73,31 +71,12 @@ export function CreateHotelModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    if (!isModalOpen) return;
-    let cancelled = false;
-    suppliersApi.listAdminSuppliers()
-      .then(res => {
-        if (cancelled) return;
-        const items = (res.items || []).filter(s => s.active !== false);
-        setSuppliers(items);
-        setSuppliersError('');
-      })
-      .catch(err => {
-        if (!cancelled) {
-          setSuppliers([]);
-          setSuppliersError(errorText(err, lang, 'تعذر تحميل قائمة المورّدين من الخادم.'));
-        }
-      });
-    return () => { cancelled = true; };
-  }, [isModalOpen, lang]);
-
   // Populate fields when editing or opening
   useEffect(() => {
     if (hotelToEdit) {
       setName(hotelToEdit.name || '');
       const nextFields = {};
-      for (const [key] of TEXT_FIELDS) nextFields[key] = clean(hotelToEdit[key]);
+      for (const [key] of TEXT_FIELDS) nextFields[key] = key === 'gallery' && Array.isArray(hotelToEdit.gallery) ? hotelToEdit.gallery.join('\n') : clean(hotelToEdit[key]);
       setFields(nextFields);
       const nextNumbers = {};
       for (const [key] of NUMBER_FIELDS) nextNumbers[key] = clean(hotelToEdit[key]);
@@ -111,7 +90,6 @@ export function CreateHotelModal({
       // the time input shows a real time instead of crashing on .trim().
       setCheckInTime(normalizeHotelTime(hotelToEdit.check_in_time));
       setCheckOutTime(normalizeHotelTime(hotelToEdit.check_out_time));
-      setSupplierId(hotelToEdit.supplier_id ? String(hotelToEdit.supplier_id) : '');
       setPublished(hotelToEdit.published === true);
       setActive(hotelToEdit.active !== false);
     } else {
@@ -121,7 +99,6 @@ export function CreateHotelModal({
       setStars('');
       setCheckInTime('');
       setCheckOutTime('');
-      setSupplierId('');
       setPublished(false);
       setActive(true);
     }
@@ -155,7 +132,7 @@ export function CreateHotelModal({
 
     try {
       if (!name.trim()) {
-        throw new Error('يرجى كتابة اسم الفندق.');
+        throw new Error(lang === 'en' ? 'Enter the hotel name.' : 'يرجى كتابة اسم الفندق.');
       }
       const payload = {
         name: name.trim(),
@@ -165,16 +142,25 @@ export function CreateHotelModal({
       if (stars !== '') {
         const starsValue = Number(stars);
         if (!Number.isInteger(starsValue) || starsValue < 0 || starsValue > 5) {
-          throw new Error('تصنيف النجوم يجب أن يكون من 0 إلى 5 أو اتركه فارغًا.');
+          throw new Error(lang === 'en' ? 'Stars must be 0 to 5 or left empty.' : 'تصنيف النجوم يجب أن يكون من 0 إلى 5 أو اتركه فارغًا.');
         }
         payload.stars = starsValue;
       }
       // On edit, a cleared text field is sent as "" so the server actually
       // clears it; on create, empty fields are omitted.
       for (const [key] of TEXT_FIELDS) {
+        if (key === 'gallery') continue;
         const value = String(fields[key] ?? '').trim();
         if (value) payload[key] = value;
         else if (isEditing && clean(hotelToEdit[key])) payload[key] = '';
+      }
+      const galleryUrls = String(fields.gallery ?? '').split(/[\n,]/).map(v => v.trim()).filter(Boolean);
+      if (galleryUrls.length > 30) throw new Error(lang === 'en' ? 'Gallery accepts at most 30 image links.' : 'معرض الصور يقبل 30 رابطًا كحد أقصى.');
+      for (const url of galleryUrls) { try { new URL(url); } catch { throw new Error(lang === 'en' ? 'Every gallery link must be a valid URL.' : 'كل رابط في معرض الصور يجب أن يكون رابطًا صحيحًا.'); } }
+      if (galleryUrls.length) payload.gallery = galleryUrls;
+      else if (isEditing && Array.isArray(hotelToEdit.gallery) && hotelToEdit.gallery.length) payload.gallery = [];
+      for (const key of ['website', 'maps_url', 'video_url']) {
+        if (payload[key]) { try { new URL(payload[key]); } catch { throw new Error(lang === 'en' ? 'Enter a valid link or leave it empty.' : 'اكتب رابطًا صحيحًا أو اتركه فارغًا.'); } }
       }
       for (const [key, label, min, max, allowDecimals] of NUMBER_FIELDS) {
         const raw = String(numbers[key] ?? '').trim();
@@ -186,14 +172,17 @@ export function CreateHotelModal({
         payload[key] = value;
       }
       const phone = String(fields.phone ?? '').trim();
-      if (phone && !/^\+?\d[\d\s-]{6,18}$/.test(phone)) {
-        throw new Error('اكتب هاتف الفندق بصيغة دولية صحيحة أو اتركه فارغًا.');
+      if (phone && !/^\+(964|20)[0-9]{9,11}$/.test(phone.replace(/[\s-]/g, ''))) {
+        throw new Error(lang === 'en' ? 'Hotel phone must be Iraqi (+964) or Egyptian (+20) in international format.' : 'هاتف الفندق يجب أن يكون عراقيًا (+964) أو مصريًا (+20) بالصيغة الدولية.');
       }
+      if (phone) payload.phone = phone.replace(/[\s-]/g, '');
       // Times are sent as HH:mm only (normalizeHotelTime in the API layer
       // is the second line of defence).
+      if (checkInTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(checkInTime)) throw new Error(lang === 'en' ? 'Check-in time must be HH:MM.' : 'وقت الدخول يجب أن يكون بصيغة ساعة:دقيقة.');
       if (checkInTime) payload.check_in_time = normalizeHotelTime(checkInTime);
+      if (checkOutTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(checkOutTime)) throw new Error(lang === 'en' ? 'Check-out time must be HH:MM.' : 'وقت الخروج يجب أن يكون بصيغة ساعة:دقيقة.');
       if (checkOutTime) payload.check_out_time = normalizeHotelTime(checkOutTime);
-      if (supplierId) payload.supplier_id = Number(supplierId);
+      // Hotels need no supplier: supplier_id is never sent (API 070).
 
       if (isEditing) {
         // API 071 | PATCH /api/v1/admin/hotels/{id}
@@ -213,10 +202,6 @@ export function CreateHotelModal({
       setIsSubmitting(false);
     }
   };
-
-  const supplierOptions = suppliers.filter(
-    s => !s.service_type || s.service_type === 'hotel' || String(s.id) === supplierId,
-  );
 
   return (
     <Drawer
@@ -250,7 +235,7 @@ export function CreateHotelModal({
             {mediaUploading && <small>جاري الرفع...</small>}
           </label>
         )}
-        <form className="ops-form-grid" onSubmit={handleSubmit}>
+        <form className="ops-form-grid" onSubmit={handleSubmit} noValidate>
           <label className="ops-field wide">
             <span>اسم الفندق بالعربية<span className="required-mark">*</span></span>
             <input
@@ -276,20 +261,7 @@ export function CreateHotelModal({
           </label>
 
           <label className="ops-field">
-            <span>المورّد</span>
-            <select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
-              <option value="">بدون مورّد</option>
-              {supplierOptions.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.name}{s.service_type ? ` · ${s.service_type}` : ''}
-                </option>
-              ))}
-            </select>
-            {suppliersError && <small style={{ color: 'var(--c-ef4444)' }}>{suppliersError}</small>}
-          </label>
-
-          <label className="ops-field">
-            <span>وقت الدخول (check-in)</span>
+            <span>وقت الدخول</span>
             <input
               type="time"
               dir="ltr"
@@ -299,7 +271,7 @@ export function CreateHotelModal({
           </label>
 
           <label className="ops-field">
-            <span>وقت الخروج (check-out)</span>
+            <span>وقت الخروج</span>
             <input
               type="time"
               dir="ltr"
@@ -344,7 +316,7 @@ export function CreateHotelModal({
           ))}
 
           <p className="ops-note wide" style={{ fontSize: 12, color: 'var(--muted)' }}>
-            مرافق الفندق التفصيلية (facilities) غير متاح حاليًا في اللوحة لأن شكلها في التوثيق غير محدد؛ الصور تُرفع من زر الوسائط عند التعديل.
+            مرافق الفندق التفصيلية غير متاحة حاليًا في اللوحة لأن شكلها في التوثيق غير محدد؛ الصور تُرفع من زر الوسائط عند التعديل.
           </p>
 
           <div className="ops-field wide" style={{ display: 'flex', gap: 24, marginTop: 8 }}>
